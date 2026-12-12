@@ -56,6 +56,9 @@ ToDo.txt
 .cache/
 compile_commands.json
 
+# Automated test build output
+build/
+
 # Beads / Dolt files
 .dolt/
 *.db

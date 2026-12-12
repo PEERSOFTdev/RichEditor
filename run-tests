@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Builds the test program, runs it on Windows and fails unless exactly the
+# expected number of tests ran, so a test that silently disappears is noticed.
+# KNOWN is the number of tests that fail because of an open bug; lower it when a
+# bug is fixed.
+#
+# Needs MinGW-w64 and a way to run Windows programs: WSL, or a bash on Windows.
+# The program opens no visible window and never takes focus, so it is safe to run
+# while a screen reader is in use.
+set -euo pipefail
+EXPECTED=11
+KNOWN=8
+CROSS=${CROSS-x86_64-w64-mingw32-}
+cd "$(dirname "$0")"
+OUT=build/tests
+mkdir -p "$OUT"
+# A settings file left by an earlier run would change the next one.
+rm -f "$OUT"/tests.exe "$OUT"/tests.ini
+
+# No LTO, unlike the release build: the tests check behaviour, not size, and
+# should build quickly. -Werror, because done means no warnings.
+"${CROSS}windres" src/resource.rc -o "$OUT/resource.o"
+"${CROSS}g++" -std=c++11 -DUNICODE -D_UNICODE -Os -g -Wall -Wextra -Werror -fno-exceptions \
+  -mconsole -municode -static -Wl,--stack,8388608 \
+  tests/test_main.cpp "$OUT/resource.o" \
+  -lgdi32 -lcomctl32 -lcomdlg32 -lole32 -loleaut32 -lshell32 -lshlwapi -lversion -loleacc -lwinmm \
+  -o "$OUT/tests.exe"
+
+status=0
+out=$(timeout 120 "$OUT/tests.exe" </dev/null 2>&1 | tr -d '\r') || status=$?
+echo "$out"
+if [ "$status" -ne 0 ]; then
+  echo "RESULT: tests FAILED, exit code $status."
+  exit 1
+fi
+summary="SUMMARY: ran=$EXPECTED known=$KNOWN failed=0"
+if ! grep -qxF "$summary" <<<"$out"; then
+  echo "RESULT: tests FAILED, expected \"$summary\"."
+  exit 1
+fi
+echo "RESULT: OK, $EXPECTED tests ran: $((EXPECTED - KNOWN)) passed, $KNOWN failed because of known open bugs."

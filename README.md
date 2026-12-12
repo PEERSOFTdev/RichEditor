@@ -135,6 +135,7 @@ The binary ships with English and Czech resources. Windows selects the UI langua
 ## Repository Notes
 
 - `src/main.cpp` contains most of the application logic.
+- `./run-tests` builds and runs the automated tests (needs MinGW-w64 and WSL or Windows).
 - Project state and open questions: `HANDOFF.md`.
 - Agent/developer guidance: `AGENTS.md` and `docs/notes/AGENTS_APPENDIX.md`.
 

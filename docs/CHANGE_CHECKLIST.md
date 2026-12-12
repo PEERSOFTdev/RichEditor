@@ -47,6 +47,7 @@ Use this checklist after code changes. It is meant to keep docs and behavior in 
 
 * Avoid committing code containing compiler warnings
 * Run a build when behavior or resources change.
+* Run `./run-tests` after every code change; add a test for every fixed bug it can reach.
 
 ## Repo Hygiene
 

@@ -137,6 +137,15 @@ This is the concise, current guide for contributors and AI agents. The detailed 
   confidentiality rule above applies to beads too.
 - Do not run `bd init` here: it makes its own Git commit and adds a sync remote (`HANDOFF.md` section 4).
 
+## Tests
+
+- `./run-tests` must pass before a change is called done. It checks the exact number of tests and
+  of known bugs; update `EXPECTED` and `KNOWN` in it when either changes.
+- Tests live in `tests/test_main.cpp`, which includes `src/main.cpp` unmodified. A new call that
+  opens a dialog, takes focus, plays a sound or starts a program must also be replaced there, so
+  that the tests never interrupt a screen reader.
+- When fixing a known bug, remove its bead from the test table in the same change.
+
 ## Where to Look
 
 - `src/main.cpp`: all primary logic
