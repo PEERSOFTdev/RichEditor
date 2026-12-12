@@ -108,12 +108,19 @@ elevated process after a real UAC prompt.
 Found on the way: the administrator save restores the old modification time
 (`re-6uu`).
 
-### 6.3 Line endings (`re-2yy`)
+### 6.3 Line endings (`re-2yy`, closed)
 
-A file with LF line endings is saved with CRLF. The user manuals used to say that
-line endings are preserved when possible; they now describe what really happens.
+`g_LineEnding` remembers the line ending of the open file. `UnifyLineEndings`
+prepares the text for the edit control and `ApplyLineEnding` restores the line
+ending on save. Until 2026-12-12 every file was saved with CRLF.
 
-Open: what to do with files that mix both styles.
+Decided by the owner (2026-12-12): a file that mixes line endings is saved with the
+most common one. Windows CRLF wins a tie.
+
+- The control swallows CR CR LF: measured, `a`, CR CR LF, `b` came back as `ab`. It now
+  counts as two line breaks, so an empty line appears but no text is joined.
+- The recovery file has the line endings of the original, so nothing is stored in
+  the INI. An original with no line break at all counts as CRLF.
 
 ### 6.4 Long paths (`re-yys`)
 
@@ -186,8 +193,7 @@ Measured on RichEdit 7.5 by setting and reading back every character from U+0001
 U+FFFF. Opening and saving a file changes these without a message:
 
 - To a space: U+0007, U+FDD0 to U+FDEF and U+FFF9 to U+FFFF.
-- To a line break: U+000B, U+2028 and U+2029. U+000A and U+000D become one too, which
-  is the line ending question in 6.3.
+- To a line break: U+000B, U+2028 and U+2029.
 
 Open: whether to protect such files, warn, or accept it. Read-only mode would be
 harsh for a text with a single such character.

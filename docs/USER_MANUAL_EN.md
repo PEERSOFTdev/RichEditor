@@ -19,7 +19,7 @@ RichEditor is very explicit about state. The title bar uses:
 
 ### Status Bar
 
-The status bar is built for accessibility and precision. It shows the cursor **position** (tab-aware), the **character** under the caret, and the **currently selected filter**. If the file is stored in anything other than plain UTF-8, the **encoding** follows the character, for example `Windows-1250`.
+The status bar is built for accessibility and precision. It shows the cursor **position** (tab-aware), the **character** under the caret, and the **currently selected filter**. If the file is stored in anything other than plain UTF-8, the **encoding** follows the character, for example `Windows-1250`. Likewise, `LF` (Unix) or `CR` (old Mac) appears if the file does not have Windows line endings.
 
 When word wrap is ON, the position shows **visual** and **physical** values (soft-wrap vs. real line breaks). This is important for screen readers and for exact column work.
 
@@ -29,7 +29,7 @@ Advanced: the character field includes Unicode codes, control characters, surrog
 
 Undo/Redo labels describe the last action (Typing, Paste, Replace All, etc.). Insert/Overtype mode toggles with the **Insert** key. `F5` inserts a time/date string based on your configuration.
 
-New files are saved as UTF‑8 without BOM. Every file is saved with Windows CRLF line endings, even if it had others before. An existing file keeps the encoding it was opened with. RichEditor recognises UTF‑8 (with or without BOM) and UTF‑16 with BOM; any other file is read in the 8-bit encoding of your Windows, for example Windows‑1250 in Czech or Windows‑1252 in English. A file that contains only plain English letters counts as UTF‑8.
+New files are saved as UTF‑8 without BOM, with Windows line endings (CRLF). An existing file keeps the encoding and the line endings it was opened with, also for lines you add. If a file mixes several kinds of line endings, all of them are saved as the most common one. RichEditor recognises UTF‑8 (with or without BOM) and UTF‑16 with BOM; any other file is read in the 8-bit encoding of your Windows, for example Windows‑1250 in Czech or Windows‑1252 in English. A file that contains only plain English letters counts as UTF‑8.
 
 If you type a character that the encoding of the file cannot store, such as an emoji in a Windows‑1250 file, saving asks whether to convert the file to UTF‑8. Until you decide, autosave is paused for that file and a message tells you so once.
 

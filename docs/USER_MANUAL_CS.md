@@ -19,7 +19,7 @@ RichEditor stav jednoznačně oznamuje. Titulek používá:
 
 ### Stavový řádek
 
-Stavový řádek je navržen pro přesnost i přístupnost. Zobrazuje **pozici** (tabulátorově přesně), **znak** pod kurzorem a **aktuálně vybraný filtr**. Pokud je soubor uložen v jiném kódování než v běžném UTF-8, následuje za znakem **kódování**, například `Windows-1250`.
+Stavový řádek je navržen pro přesnost i přístupnost. Zobrazuje **pozici** (tabulátorově přesně), **znak** pod kurzorem a **aktuálně vybraný filtr**. Pokud je soubor uložen v jiném kódování než v běžném UTF-8, následuje za znakem **kódování**, například `Windows-1250`. Podobně se zobrazí `LF` (Unix) nebo `CR` (starý Mac), pokud soubor nemá konce řádků systému Windows.
 
 Při zapnutém zalamování se zobrazuje **vizuální** i **fyzická** pozice (měkké zalomení vs. skutečné řádky).
 
@@ -29,7 +29,7 @@ Pokročilé: pole znaku obsahuje kódy Unicode (mezinárodní znaková sada), ř
 
 Popisky Zpět/Znovu popisují poslední akci (Psaní, Vložit, Nahradit vše, ...). Režim vložení/přepisování se přepíná klávesou **Insert** (Vložit). `F5` vloží datum/čas podle nastavení.
 
-Nové soubory se ukládají v kódování UTF‑8 bez značky BOM (značka pořadí bajtů). Každý soubor se ukládá s konci řádků CRLF (návrat vozíku + nový řádek), i když měl předtím jiné. Existující soubor si ponechá kódování, ve kterém byl otevřen. RichEditor rozpozná UTF‑8 (se značkou BOM i bez ní) a UTF‑16 se značkou BOM; každý jiný soubor se čte v osmibitovém kódování vašeho systému Windows, v češtině tedy Windows‑1250. Soubor, který obsahuje jen písmena bez diakritiky, se považuje za UTF‑8.
+Nové soubory se ukládají v kódování UTF‑8 bez značky BOM (značka pořadí bajtů) a s konci řádků systému Windows (CRLF, návrat vozíku + nový řádek). Existující soubor si ponechá kódování i konce řádků, se kterými byl otevřen, a to i u řádků, které přidáte. Pokud soubor obsahuje různé konce řádků, uloží se všechny jako ten nejčastější. RichEditor rozpozná UTF‑8 (se značkou BOM i bez ní) a UTF‑16 se značkou BOM; každý jiný soubor se čte v osmibitovém kódování vašeho systému Windows, v češtině tedy Windows‑1250. Soubor, který obsahuje jen písmena bez diakritiky, se považuje za UTF‑8.
 
 Pokud napíšete znak, který kódování souboru neumí uložit, například emoji do souboru ve Windows‑1250, uložení se zeptá, zda soubor převést do UTF‑8. Dokud se nerozhodnete, automatické ukládání tohoto souboru je pozastaveno a jednou vás na to upozorní zpráva.
 

@@ -443,14 +443,16 @@ static void TestNewDocumentIsUtf8()
 static void TestRecoveryKeepsEncoding()
 {
     wcscpy(g_szCustomTempDir, g_testDir.c_str());  // not the user's recovery folder
-    std::wstring path = WriteTestFile(TestPath(), WindowsText());
+    std::wstring path = WriteTestFile(TestPath(), WindowsText() + "\n");
     Check(LoadTextFile(path.c_str()), "could not open the file");
     UINT original = g_uEncoding;
+    std::wstring line = EditorText();
+    line.resize(line.size() - 2);  // without CRLF
     TypeAtEnd(kEmoji);
     std::wstring text = EditorText();
     Check(SaveToResumeFile(), "could not write the recovery file");
     Check(g_uEncoding == original, "writing the recovery file changed the encoding");
-    char* utf8 = UTF16ToUTF8(text.c_str());
+    char* utf8 = UTF16ToUTF8((line + L"\n" + kEmoji).c_str());
     CheckBytes(ReadTestFile(g_szResumeFilePath), utf8, "recovery file");
     free(utf8);
     Check(ReadResumeEncodingFromINI() == original, "the encoding was not stored for recovery");
@@ -461,6 +463,7 @@ static void TestRecoveryKeepsEncoding()
     FileReload();
     Check(EditorText() == text, "the recovered text is wrong");
     Check(g_uEncoding == original, "reloading the recovered document lost the encoding");
+    Check(g_LineEnding == LINE_ENDING_LF, "the recovered document lost its line endings");
 
     WCHAR iniPath[EXTENDED_PATH_MAX];
     GetINIFilePath(iniPath, EXTENDED_PATH_MAX);
@@ -495,14 +498,53 @@ static void TestStatusBarShowsEncoding()
     Check(StatusText(WindowsText()).find(name) != std::wstring::npos, "the Windows encoding is not shown");
     Check(StatusText(std::string("\xFF\xFEt\0", 4)).find(L"UTF-16 LE") != std::wstring::npos, "UTF-16 is not shown");
     Check(StatusText("\xEF\xBB\xBFt").find(L"UTF-8 BOM") != std::wstring::npos, "the byte order mark is not shown");
-    Check(StatusText("text").find(L"UTF") == std::wstring::npos, "plain UTF-8 should not be mentioned");
+    Check(StatusText("a\nb").find(L"    LF") != std::wstring::npos, "Unix line endings are not shown");
+    std::wstring usual = StatusText("a\r\nb");
+    Check(usual.find(L"UTF") == std::wstring::npos && usual.find(L"    LF") == std::wstring::npos,
+          "the usual encoding and line endings should not be mentioned");
     DestroyWindow(g_hWndStatus);
     g_hWndStatus = NULL;
 }
 
-static void TestUnixLineEndingsUnchanged()
+static void TestLineEndingsUnchanged()
 {
-    CheckUnchangedBySave("one\ntwo\n");
+    CheckUnchangedBySave("one\ntwo\n\nthree");
+    CheckUnchangedBySave("one\rtwo\r\rthree");
+    CheckUnchangedBySave("one\r\ntwo\r\n\r\nthree");
+    CheckUnchangedBySave(std::string("\xFF\xFE" "a\0\n\0b\0", 8));
+    CheckUnchangedBySave(WindowsText() + "\n" + WindowsText());
+}
+
+static void TestTypedLineFollowsTheFile()
+{
+    CheckAutosave("one\ntwo", L"\r\nthree", "one\ntwo\nthree");
+}
+
+static void CheckSavedAs(const std::string& original, const std::string& expected)
+{
+    std::wstring path = WriteTestFile(TestPath(), original);
+    Check(LoadTextFile(path.c_str()), "could not open the file");
+    Check(SaveTextFile(path.c_str()), "could not save the file");
+    CheckBytes(ReadTestFile(path), expected, "file after open and save");
+}
+
+static void TestMixedLineEndings()
+{
+    CheckSavedAs("a\nb\nc\r\nd", "a\nb\nc\nd");
+    CheckSavedAs("a\r\nb\r\nc\nd", "a\r\nb\r\nc\r\nd");
+    CheckSavedAs("a\nb\r\nc", "a\r\nb\r\nc");     // a tie
+    // The edit control alone would join these two lines into "ab"
+    CheckSavedAs("a\r\r\nb", "a\r\n\r\nb");
+}
+
+static void TestNewDocumentHasWindowsLineEndings()
+{
+    std::wstring path = WriteTestFile(TestPath(), "a\nb");
+    Check(LoadTextFile(path.c_str()), "could not open the file");
+    FileNew();
+    TypeAtEnd(L"c\r\nd");
+    Check(SaveTextFile(path.c_str()), "could not save the file");
+    CheckBytes(ReadTestFile(path), "c\r\nd", "new document");
 }
 
 static void TestFailedSaveKeepsOriginal()
@@ -718,7 +760,10 @@ static const TestCase kTests[] = {
     { "new document is UTF-8",                           TestNewDocumentIsUtf8,        NULL },
     { "session recovery keeps the encoding",             TestRecoveryKeepsEncoding,    NULL },
     { "status bar shows an unusual encoding",            TestStatusBarShowsEncoding,   NULL },
-    { "Unix line endings are unchanged by open and save", TestUnixLineEndingsUnchanged, "re-2yy" },
+    { "line endings are unchanged by open and save",     TestLineEndingsUnchanged,     NULL },
+    { "a typed line gets the line ending of the file",   TestTypedLineFollowsTheFile,  NULL },
+    { "mixed line endings become the most common one",   TestMixedLineEndings,         NULL },
+    { "new document has Windows line endings",           TestNewDocumentHasWindowsLineEndings, NULL },
     { "failed save keeps the original file",             TestFailedSaveKeepsOriginal,  NULL },
     { "original is complete at every step of a save",    TestOriginalCompleteDuringSave, NULL },
     { "save works where files cannot be swapped",        TestSaveWithoutReplaceSupport, NULL },
@@ -744,6 +789,7 @@ static void ResetEditor()
     g_testAnswer = IDCANCEL;
     g_testForeground = NULL;
     SetDocumentEncoding(CP_UTF8);
+    g_LineEnding = LINE_ENDING_CRLF;
     SetReadOnly(FALSE);
     g_szFileName[0] = L'\0';
     g_szFileTitle[0] = L'\0';

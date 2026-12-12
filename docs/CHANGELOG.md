@@ -18,6 +18,8 @@ Within each version, entries are in chronological (oldest-to-newest) order.
 - If you type a character that the encoding of the file cannot store, saving now offers to convert the file to UTF-8, and autosave waits until you decide.
 - Files that are not really text, for example those containing zero bytes, now open read-only with a warning instead of losing everything after the first such byte on the next save.
 - Fixed the invisible byte order mark at the start of some UTF-8 files becoming part of the text.
+- Files now keep their line endings. Previously every file was saved with Windows line endings, which could break Unix scripts, for example. Lines you add get the same line endings as the rest of the file, a file that mixes several kinds is saved with the most common one, and the status bar shows `LF` or `CR` when a file does not have Windows line endings.
+- Fixed two lines being joined into one when a file contained a doubled carriage return, which some faulty file transfers leave behind.
 - Fixed hidden files being impossible to save without administrator permissions, and a failed save of a new file leaving an empty file behind.
 
 ---

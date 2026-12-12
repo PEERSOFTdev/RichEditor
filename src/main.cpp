@@ -70,6 +70,10 @@ UINT g_uEncoding = CP_UTF8;
 BOOL g_bTextIncomplete = FALSE;        // The editor could not hold the whole file: forced read-only
 BOOL g_bReadOnlyBefore = FALSE;        // The user's own read-only setting while that lasts
 BOOL g_bAutosaveEncodingTold = FALSE;  // The user knows that autosave is paused for this document
+
+// Line endings of the open file, kept on save
+enum LineEnding { LINE_ENDING_CRLF, LINE_ENDING_LF, LINE_ENDING_CR };
+LineEnding g_LineEnding = LINE_ENDING_CRLF;
 BOOL g_bSaveInProgress = FALSE;   // Prevent concurrent saves/autosave reentrancy
 BOOL g_bInMenuLoop = FALSE;       // TRUE while the user is navigating the menu bar
 
@@ -6277,11 +6281,15 @@ void UpdateStatusBar()
             }
         }
 
-        // Encoding only when it is not the usual one, to keep ordinary files short
-        WCHAR szEncoding[32] = L"";
+        // Encoding and line endings only when they are not the usual ones, to keep
+        // ordinary files short
+        WCHAR szEncoding[48] = L"";
         if (g_uEncoding != CP_UTF8) {
             wcscpy(szEncoding, L"    ");
             GetEncodingName(g_uEncoding, szEncoding + 4, 28);
+        }
+        if (g_LineEnding != LINE_ENDING_CRLF) {
+            wcscat(szEncoding, g_LineEnding == LINE_ENDING_LF ? L"    LF" : L"    CR");
         }
 
         if (!g_bAutoURLEnabled) {
@@ -6648,6 +6656,57 @@ static LPWSTR DecodeText(const char* pData, DWORD cbData, UINT* puEncoding, BOOL
 }
 
 //============================================================================
+// UnifyLineEndings - Turn every line break into CR, in place
+// The edit control must not see the original ones: it swallows CR CR LF, which
+// joins two lines.
+// Returns: the most common line ending of the text; Windows CRLF wins a tie
+//============================================================================
+static LineEnding UnifyLineEndings(LPWSTR pszText)
+{
+    int nCount[3] = {};
+    LPWSTR pOut = pszText;
+    for (LPCWSTR p = pszText; *p; p++) {
+        if (p[0] == L'\r' && p[1] == L'\n') {
+            nCount[LINE_ENDING_CRLF]++;
+            p++;
+            *pOut++ = L'\r';
+        } else if (*p == L'\r' || *p == L'\n') {
+            nCount[*p == L'\n' ? LINE_ENDING_LF : LINE_ENDING_CR]++;
+            *pOut++ = L'\r';
+        } else {
+            *pOut++ = *p;
+        }
+    }
+    *pOut = L'\0';
+
+    LineEnding ending = LINE_ENDING_CRLF;
+    if (nCount[LINE_ENDING_LF] > nCount[ending]) ending = LINE_ENDING_LF;
+    if (nCount[LINE_ENDING_CR] > nCount[ending]) ending = LINE_ENDING_CR;
+    return ending;
+}
+
+//============================================================================
+// ApplyLineEnding - Turn the CRLF that the edit control returns into the line
+// ending of the file, in place
+// Returns: the new length of the text
+//============================================================================
+static int ApplyLineEnding(LPWSTR pszText, int cchText, LineEnding ending)
+{
+    if (ending == LINE_ENDING_CRLF) return cchText;
+    int nOut = 0;
+    for (int i = 0; i < cchText; i++) {
+        if (pszText[i] == L'\r' && i + 1 < cchText && pszText[i + 1] == L'\n') {
+            pszText[nOut++] = (ending == LINE_ENDING_LF) ? L'\n' : L'\r';
+            i++;
+        } else {
+            pszText[nOut++] = pszText[i];
+        }
+    }
+    pszText[nOut] = L'\0';
+    return nOut;
+}
+
+//============================================================================
 // SetReadOnly - Switch read-only mode and everything that depends on it
 //============================================================================
 static void SetReadOnly(BOOL bReadOnly)
@@ -6724,6 +6783,8 @@ BOOL LoadTextFile(LPCWSTR pszFileName, BOOL bClearResumeState)
         return FALSE;
     }
     
+    g_LineEnding = UnifyLineEndings(pszUTF16);
+
     // Set text in RichEdit control (block EN_CHANGE notifications)
     g_bSettingText = TRUE;
     SetWindowText(g_hWndEdit, pszUTF16);
@@ -6922,6 +6983,7 @@ BOOL SaveTextFileInternal(LPCWSTR pszFileName, BOOL bClearResumeState, DWORD* pL
     
     // Get text from RichEdit control
     cchText = GetWindowText(g_hWndEdit, pszUTF16, cchText + 1);
+    cchText = ApplyLineEnding(pszUTF16, cchText, g_LineEnding);
 
     // Convert to the encoding of the file
     DWORD cbData = 0;
@@ -8490,6 +8552,7 @@ void FileNew()
     g_szFileTitle[0] = L'\0';
     g_bModified = FALSE;
     SetDocumentEncoding(CP_UTF8);
+    g_LineEnding = LINE_ENDING_CRLF;
     wcscpy(g_szCurrentFileExtension, L"txt");  // Reset to txt for new file
 
     ClearBookmarks();
@@ -8552,6 +8615,7 @@ void FileNewFromTemplate(int nTemplateIndex)
     g_szFileTitle[0] = L'\0';
     g_bModified = TRUE;  // Mark as modified (has unsaved template content)
     SetDocumentEncoding(CP_UTF8);
+    g_LineEnding = LINE_ENDING_CRLF;
 
     ClearBookmarks();
     g_szBookmarkSectionKey[0] = L'\0';

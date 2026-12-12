@@ -19,6 +19,9 @@ This is the concise, current guide for contributors and AI agents. The detailed 
   Only UTF-8, UTF-16 and the Windows code page are supported. `CP_ACP` means UTF-8 in this process
   because of the manifest; use `GetWindowsCodePage()`. Every path that replaces the document must
   call `SetDocumentEncoding`.
+- **Line endings:** new files get CRLF; an opened file keeps its own (`g_LineEnding`), which every
+  path that replaces the document must set. File text must go through `UnifyLineEndings` before
+  the edit control sees it, because the control swallows CR CR LF.
 - **UNC paths:** avoid Win32 INI APIs (no `GetPrivateProfileString`).
 - **Small binary size:** prefer refactors over new code; report old/new sizes for feature changes.
 - **User examples are strictly confidential:** any file path, folder name, username, or other
