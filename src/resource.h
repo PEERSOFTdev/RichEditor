@@ -312,4 +312,9 @@
 #define IDS_AUTOSAVED_FLASH             2201  // "[Autosaved]" status bar flash text
 #define IDS_RELOAD_NO_RESUME_FILE       2202  // Shown if g_bIsResumedFile is true but the resume path is empty
 
+// File encoding strings (2203-2205)
+#define IDS_TEXT_INCOMPLETE             2203  // File opened read-only because the editor cannot hold all of it
+#define IDS_ENCODING_PROMPT             2204  // Save as UTF-8 instead? (%s = encoding name)
+#define IDS_ENCODING_AUTOSAVE           2205  // Autosave paused (%s = encoding name)
+
 #endif // RESOURCE_H

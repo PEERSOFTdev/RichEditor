@@ -4,7 +4,7 @@ RichEditor is a lightweight, accessible Win32 text editor built around the RichE
 
 ## Highlights
 
-- Plain-text editor with UTF-8 files (no BOM)
+- Plain-text editor for UTF-8 files that also keeps UTF-16 and Windows code page files in their encoding
 - Accessibility-first UI (screen reader friendly menus, accurate status bar data)
 - Fast Find/Replace with history and undo support
 - External filter system (transform, display, clipboard, and side-effect actions)

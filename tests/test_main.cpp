@@ -31,11 +31,19 @@
 static int g_testDialogCount = 0;       // dialogs the editor tried to open
 static bool g_testFailWrites = false;   // simulate a full disk
 
-static int TestMessageBox(HWND, LPCWSTR, LPCWSTR, UINT)
+static int g_testAnswer = IDCANCEL;     // the default never lets the editor go further
+static HWND g_testForeground = NULL;    // what the editor believes is in the foreground
+
+static std::wstring g_testLastMessage;
+
+static int TestMessageBox(HWND, LPCWSTR text, LPCWSTR, UINT)
 {
     g_testDialogCount++;
-    return IDCANCEL;  // the answer that never lets the editor go further
+    g_testLastMessage = text;
+    return g_testAnswer;
 }
+
+static HWND TestGetForegroundWindow() { return g_testForeground; }
 
 static INT_PTR TestDialogBoxParam(HINSTANCE, LPCWSTR, HWND, DLGPROC, LPARAM)
 {
@@ -130,6 +138,7 @@ static BOOL TestReplaceFile(LPCWSTR target, LPCWSTR replacement, LPCWSTR backup,
 #define SetFocus TestSetFocus
 #define SetActiveWindow TestSetActiveWindow
 #define SetForegroundWindow TestSetForegroundWindow
+#define GetForegroundWindow TestGetForegroundWindow
 #define WriteFile TestWriteFile
 
 #include "../src/main.cpp"
@@ -216,30 +225,35 @@ static void CheckUnchangedBySave(const std::string& original)
     CheckBytes(ReadTestFile(path), original, "file after open and save");
 }
 
-// Opens a file the editor may not fully understand, types "!" and lets autosave
-// run. Refusing to open or to autosave is fine, and so is saving the right text;
-// losing any of the original text is not. The result may be stored in the
-// original encoding or as UTF-8, because that choice belongs to the fix.
-static void CheckAutosaveKeepsText(const std::string& original,
-                                   const std::string& editedOriginalEncoding,
-                                   const std::string& editedUtf8)
+static std::wstring EditorText()
 {
-    std::wstring path = WriteTestFile(TestPath(), original);
-    if (LoadTextFile(path.c_str())) {
-        TypeAtEnd(L"!");
-        DoAutosave();
-    }
-    std::string saved = ReadTestFile(path);
-    Check(saved == original || saved == editedOriginalEncoding || saved == editedUtf8,
-          "autosave damaged the file: it was \"" + Escape(original) +
-          "\" and is now \"" + Escape(saved) + "\"");
+    std::wstring text(GetWindowTextLengthW(g_hWndEdit) + 1, L'\0');
+    text.resize(GetWindowTextW(g_hWndEdit, &text[0], (int)text.size()));
+    return text;
 }
 
+// Opens a file, types at the end and lets autosave run. The file has to keep its
+// encoding, so the saved bytes are compared with the edited original.
+static void CheckAutosave(const std::string& original, LPCWSTR typed, const std::string& expected)
+{
+    std::wstring path = WriteTestFile(TestPath(), original);
+    Check(LoadTextFile(path.c_str()), "could not open the file");
+    TypeAtEnd(typed);
+    DoAutosave();
+    CheckBytes(ReadTestFile(path), expected, "file after autosave");
+    Check(g_testDialogCount == 0, "an ordinary file opened a dialog");
+}
 //============================================================================
 // Tests
 //============================================================================
 static const char kCzechUtf8[] = "P\xC5\x99\xC3\xADli\xC5\xA1 \xC5\xBElu\xC5\xA5ou\xC4\x8Dk\xC3\xBD";
 static const char kCzech1250[] = "P\xF8\xEDli\x9A \x9Elu\x9Dou\xE8k\xFD";
+
+// Text in the Windows code page of this computer that is not valid UTF-8
+static std::string WindowsText()
+{
+    return GetWindowsCodePage() == 1250 ? kCzech1250 : "caf\xE9 \x80";
+}
 
 static void TestUtf8Unchanged()
 {
@@ -266,32 +280,224 @@ static void TestUtf8BomIsNotText()
 {
     std::wstring path = WriteTestFile(TestPath(), "\xEF\xBB\xBFtext");
     Check(LoadTextFile(path.c_str()), "could not open the file");
-    WCHAR text[16] = L"";
-    GetWindowText(g_hWndEdit, text, 16);
-    Check(wcscmp(text, L"text") == 0, "the byte order mark became part of the text");
+    Check(EditorText() == L"text", "the byte order mark became part of the text");
+    Check(SaveTextFile(path.c_str()), "could not save the file");
+    CheckBytes(ReadTestFile(path), "\xEF\xBB\xBFtext", "file after save");
 }
 
-static void TestWindows1250NotDamaged()
+static void TestWindowsCodePageKept()
 {
-    CheckAutosaveKeepsText(kCzech1250, std::string(kCzech1250) + "!", std::string(kCzechUtf8) + "!");
+    CheckAutosave(WindowsText(), L"!", WindowsText() + "!");
+    // The Czech text can only be checked where Windows is set to its code page.
+    if (GetWindowsCodePage() == 1250) {
+        Check(EditorText() == L"P\x0159\x00EDli\x0161 \x017Elu\x0165ou\x010Dk\x00FD!", "Czech letters were read wrongly");
+    }
 }
 
-static void TestUtf16LeNotDamaged()
+static void TestUtf16LeKept()
 {
-    std::string original("\xFF\xFEt\0e\0x\0t\0", 10);
-    CheckAutosaveKeepsText(original, original + std::string("!\0", 2), "text!");
+    // U+0159 and U+1F600, which needs two UTF-16 units
+    std::string original("\xFF\xFEt\0\x59\x01", 6);
+    CheckAutosave(original, L"!\xD83D\xDE00", original + std::string("!\0\x3D\xD8\x00\xDE", 6));
+    Check(EditorText() == L"t\x0159!\xD83D\xDE00", "the text was read wrongly");
 }
 
-static void TestUtf16BeNotDamaged()
+static void TestUtf16BeKept()
 {
-    std::string original("\xFE\xFF\0t\0e\0x\0t", 10);
-    CheckAutosaveKeepsText(original, original + std::string("\0!", 2), "text!");
+    std::string original("\xFE\xFF\0t\x01\x59", 6);
+    CheckAutosave(original, L"!\xD83D\xDE00", original + std::string("\0!\xD8\x3D\xDE\x00", 6));
+    Check(EditorText() == L"t\x0159!\xD83D\xDE00", "the text was read wrongly");
 }
 
-static void TestZeroByteNotDamaged()
+static void TestEveryByteSurvives()
 {
-    std::string original("before\0after", 12);
-    CheckAutosaveKeepsText(original, original + "!", original + "!");
+    // Through the conversions only: the edit control itself changes a few
+    // control characters (HANDOFF 6.9).
+    std::string all;
+    for (int i = 1; i < 256; i++) all += (char)i;
+    UINT encoding = 0;
+    BOOL incomplete = TRUE, lossy = TRUE;
+    DWORD size = 0;
+    LPWSTR text = DecodeText(all.data(), (DWORD)all.size(), &encoding, &incomplete);
+    Check(text && !incomplete && encoding == GetWindowsCodePage(), "the bytes were not accepted as Windows text");
+    char* back = text ? EncodeText(text, (int)wcslen(text), encoding, &size, &lossy) : NULL;
+    Check(back && !lossy && std::string(back, size) == all, "some bytes changed");
+    free(back);
+    free(text);
+}
+
+// Opens a file the editor cannot hold completely and checks its protection.
+static void CheckProtected(const std::string& original, LPCWSTR expectedText)
+{
+    std::wstring path = WriteTestFile(TestPath(), original);
+    g_testDialogCount = 0;
+    Check(LoadTextFile(path.c_str()), "could not open the file");
+    Check(g_testDialogCount == 1, "the user was not told why the file is read-only");
+    Check(EditorText() == expectedText, "the readable part is wrong");
+    Check(g_bReadOnly && (GetWindowLongW(g_hWndEdit, GWL_STYLE) & ES_READONLY), "the file can be edited");
+    WndProc(g_hWndMain, WM_COMMAND, ID_FILE_READONLY, 0);
+    Check(g_bReadOnly && g_testDialogCount == 2, "read-only mode could be switched off");
+    TypeAtEnd(L"!");
+    DoAutosave();
+    CheckBytes(ReadTestFile(path), original, "protected file after autosave");
+    g_bModified = FALSE;
+}
+
+static void TestIncompleteFilesProtected()
+{
+    CheckProtected(std::string("before\0after", 12), L"before\x2400" L"after");
+    CheckProtected(std::string("\xFF\xFEt\0x", 5), L"t");            // half a character at the end
+    CheckProtected(std::string("\xEF\xBB\xBF" "a\xFF", 5), L"a ");   // claims to be UTF-8 but is not
+}
+
+static void TestProtectionEndsWithTheFile()
+{
+    std::string zero("a\0b", 3);
+    std::wstring path = WriteTestFile(TestPath(), zero);
+    LoadTextFile(path.c_str());
+    WriteTestFile(path, "text");
+    LoadTextFile(path.c_str());
+    Check(!g_bReadOnly && !(GetWindowLongW(g_hWndEdit, GWL_STYLE) & ES_READONLY), "the next file stayed read-only");
+
+    WriteTestFile(path, zero);
+    LoadTextFile(path.c_str());
+    FileNew();
+    Check(!g_bReadOnly, "a new document stayed read-only");
+
+    // Read-only mode that the user chose must not end with it
+    SetReadOnly(TRUE);
+    LoadTextFile(path.c_str());
+    WriteTestFile(path, "text");
+    LoadTextFile(path.c_str());
+    Check(g_bReadOnly, "the user's own read-only mode was switched off");
+    SetReadOnly(FALSE);
+}
+
+static const WCHAR kEmoji[] = L"\xD83D\xDE00";
+
+static void CheckMessageNamesEncoding()
+{
+    WCHAR name[32];
+    GetEncodingName(GetWindowsCodePage(), name, 32);
+    Check(g_testLastMessage.find(name) != std::wstring::npos, "the message does not name the encoding");
+}
+
+static void TestUnstorableCharacterPausesAutosave()
+{
+    std::wstring path = WriteTestFile(TestPath(), WindowsText());
+    Check(LoadTextFile(path.c_str()), "could not open the file");
+    TypeAtEnd(kEmoji);
+    g_testForeground = g_hWndMain;
+    DoAutosave(FALSE);
+    Check(g_testDialogCount == 0, "a message appeared while switching to another application");
+    g_testForeground = NULL;
+    DoAutosave();
+    Check(g_testDialogCount == 0, "a message appeared while another application was in use");
+    g_testForeground = g_hWndMain;
+    DoAutosave();
+    Check(g_testDialogCount == 1, "the user was not told that autosave is paused");
+    CheckMessageNamesEncoding();
+    DoAutosave();
+    Check(g_testDialogCount == 1, "the user was told again");
+    CheckBytes(ReadTestFile(path), WindowsText(), "file after autosave");
+    Check(g_bModified, "the unsaved change was forgotten");
+
+    SendMessage(g_hWndEdit, EM_SETSEL, GetWindowTextLengthW(g_hWndEdit) - 2, -1);
+    SendMessage(g_hWndEdit, EM_REPLACESEL, TRUE, (LPARAM)L"!");
+    DoAutosave();
+    CheckBytes(ReadTestFile(path), WindowsText() + "!", "file after the character was removed");
+}
+
+static void TestSaveOffersUtf8()
+{
+    std::wstring path = WriteTestFile(TestPath(), "\xE9");
+    Check(LoadTextFile(path.c_str()), "could not open the file");
+    std::wstring letter = EditorText();
+    TypeAtEnd(kEmoji);
+    g_testAnswer = IDNO;
+    Check(!FileSave(), "the declined save reported success");
+    Check(g_testDialogCount == 1, "expected one question");
+    CheckMessageNamesEncoding();
+    CheckBytes(ReadTestFile(path), "\xE9", "file after the declined save");
+    Check(g_bModified && g_uEncoding == GetWindowsCodePage(), "declining changed the document");
+
+    g_testAnswer = IDYES;
+    Check(FileSave(), "could not save as UTF-8");
+    Check(g_testDialogCount == 2, "expected one more question");
+    char* utf8 = UTF16ToUTF8((letter + kEmoji).c_str());
+    CheckBytes(ReadTestFile(path), utf8, "file after the accepted save");
+    free(utf8);
+    Check(g_uEncoding == CP_UTF8, "the document is not marked as UTF-8");
+    TypeAtEnd(L"!");
+    Check(FileSave() && g_testDialogCount == 2, "the question came again");
+}
+
+static void TestNewDocumentIsUtf8()
+{
+    std::wstring path = WriteTestFile(TestPath(), WindowsText());
+    Check(LoadTextFile(path.c_str()) && g_uEncoding != CP_UTF8, "could not open the file");
+    FileNew();
+    Check(g_uEncoding == CP_UTF8, "a new document inherited the encoding of the last file");
+}
+
+static void TestRecoveryKeepsEncoding()
+{
+    wcscpy(g_szCustomTempDir, g_testDir.c_str());  // not the user's recovery folder
+    std::wstring path = WriteTestFile(TestPath(), WindowsText());
+    Check(LoadTextFile(path.c_str()), "could not open the file");
+    UINT original = g_uEncoding;
+    TypeAtEnd(kEmoji);
+    std::wstring text = EditorText();
+    Check(SaveToResumeFile(), "could not write the recovery file");
+    Check(g_uEncoding == original, "writing the recovery file changed the encoding");
+    char* utf8 = UTF16ToUTF8(text.c_str());
+    CheckBytes(ReadTestFile(g_szResumeFilePath), utf8, "recovery file");
+    free(utf8);
+    Check(ReadResumeEncodingFromINI() == original, "the encoding was not stored for recovery");
+
+    // Reload goes back to the recovery file, which is UTF-8 itself
+    g_bIsResumedFile = TRUE;
+    g_testAnswer = IDYES;
+    FileReload();
+    Check(EditorText() == text, "the recovered text is wrong");
+    Check(g_uEncoding == original, "reloading the recovered document lost the encoding");
+
+    WCHAR iniPath[EXTENDED_PATH_MAX];
+    GetINIFilePath(iniPath, EXTENDED_PATH_MAX);
+    WriteINIValue(iniPath, L"Resume", L"Encoding", L"99999");
+    Check(ReadResumeEncodingFromINI() == CP_UTF8, "an unknown encoding was accepted");
+    DeleteFileW(iniPath);
+    g_IniCache.data.clear();
+    g_IniCache.dirty = FALSE;
+    DeleteFileW(g_szResumeFilePath);
+    g_bIsResumedFile = FALSE;
+    g_szResumeFilePath[0] = L'\0';
+    g_szCustomTempDir[0] = L'\0';
+}
+
+static std::wstring StatusText(const std::string& bytes)
+{
+    std::wstring path = WriteTestFile(TestPath(), bytes);
+    Check(LoadTextFile(path.c_str()), "could not open the file");
+    WCHAR text[512] = L"";
+    SendMessage(g_hWndStatus, SB_GETTEXT, 0, (LPARAM)text);
+    return text;
+}
+
+static void TestStatusBarShowsEncoding()
+{
+    g_hWndStatus = CreateWindowExW(0, STATUSCLASSNAMEW, L"", WS_CHILD, 0, 0, 0, 0, g_hWndMain, NULL, GetModuleHandle(NULL), NULL);
+    Check(g_hWndStatus != NULL, "test setup: no status bar");
+    int parts[] = { 300, -1 };
+    SendMessage(g_hWndStatus, SB_SETPARTS, 2, (LPARAM)parts);
+    WCHAR name[32];
+    GetEncodingName(GetWindowsCodePage(), name, 32);
+    Check(StatusText(WindowsText()).find(name) != std::wstring::npos, "the Windows encoding is not shown");
+    Check(StatusText(std::string("\xFF\xFEt\0", 4)).find(L"UTF-16 LE") != std::wstring::npos, "UTF-16 is not shown");
+    Check(StatusText("\xEF\xBB\xBFt").find(L"UTF-8 BOM") != std::wstring::npos, "the byte order mark is not shown");
+    Check(StatusText("text").find(L"UTF") == std::wstring::npos, "plain UTF-8 should not be mentioned");
+    DestroyWindow(g_hWndStatus);
+    g_hWndStatus = NULL;
 }
 
 static void TestUnixLineEndingsUnchanged()
@@ -500,11 +706,18 @@ static const TestCase kTests[] = {
     { "UTF-8 file is unchanged by open and save",        TestUtf8Unchanged,            NULL },
     { "empty file is unchanged by open and save",        TestEmptyFileUnchanged,       NULL },
     { "autosave writes an edit to a UTF-8 file",         TestUtf8AutosaveWritesEdit,   NULL },
-    { "UTF-8 byte order mark is not part of the text",   TestUtf8BomIsNotText,         "re-34u" },
-    { "autosave does not damage a Windows-1250 file",    TestWindows1250NotDamaged,    "re-i98" },
-    { "autosave does not damage a UTF-16 LE file",       TestUtf16LeNotDamaged,        "re-i98" },
-    { "autosave does not damage a UTF-16 BE file",       TestUtf16BeNotDamaged,        "re-i98" },
-    { "autosave does not damage a file with a zero byte", TestZeroByteNotDamaged,      "re-i98" },
+    { "UTF-8 byte order mark is kept but is not text",   TestUtf8BomIsNotText,         NULL },
+    { "Windows code page file keeps its encoding",       TestWindowsCodePageKept,      NULL },
+    { "UTF-16 LE file keeps its encoding",               TestUtf16LeKept,              NULL },
+    { "UTF-16 BE file keeps its encoding",               TestUtf16BeKept,              NULL },
+    { "every byte survives in the Windows code page",    TestEveryByteSurvives,        NULL },
+    { "files that cannot be held completely are protected", TestIncompleteFilesProtected, NULL },
+    { "protection ends with the protected file",         TestProtectionEndsWithTheFile, NULL },
+    { "character outside the encoding pauses autosave",  TestUnstorableCharacterPausesAutosave, NULL },
+    { "save offers UTF-8 for such a character",          TestSaveOffersUtf8,           NULL },
+    { "new document is UTF-8",                           TestNewDocumentIsUtf8,        NULL },
+    { "session recovery keeps the encoding",             TestRecoveryKeepsEncoding,    NULL },
+    { "status bar shows an unusual encoding",            TestStatusBarShowsEncoding,   NULL },
     { "Unix line endings are unchanged by open and save", TestUnixLineEndingsUnchanged, "re-2yy" },
     { "failed save keeps the original file",             TestFailedSaveKeepsOriginal,  NULL },
     { "original is complete at every step of a save",    TestOriginalCompleteDuringSave, NULL },
@@ -528,6 +741,10 @@ static void ResetEditor()
     g_testWatchedPath.clear();
     g_testWatchedSteps = 0;
     g_testWatchedLost = false;
+    g_testAnswer = IDCANCEL;
+    g_testForeground = NULL;
+    SetDocumentEncoding(CP_UTF8);
+    SetReadOnly(FALSE);
     g_szFileName[0] = L'\0';
     g_szFileTitle[0] = L'\0';
     g_bModified = FALSE;

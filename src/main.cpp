@@ -60,6 +60,16 @@ BOOL g_bAutoURLEnabled = FALSE;   // TRUE if AURL_ENABLEURL was enabled at start
 BOOL g_bWordWrap = TRUE;          // Word wrap enabled by default
 BOOL g_bReadOnly = FALSE;         // Read-only mode (can be set via /readonly or File menu)
 int  g_nZoomPercent = 100;        // Current zoom level in percent (100 = default)
+
+// Encoding of the open file, kept on save: a Windows code page number or one of
+// the values below. Stored in the INI for session recovery, so never renumber.
+#define ENCODING_UTF16LE   1200     // the numbers Windows uses for these
+#define ENCODING_UTF16BE   1201
+#define ENCODING_UTF8_BOM  1065001  // our own: UTF-8 (65001) with a byte order mark
+UINT g_uEncoding = CP_UTF8;
+BOOL g_bTextIncomplete = FALSE;        // The editor could not hold the whole file: forced read-only
+BOOL g_bReadOnlyBefore = FALSE;        // The user's own read-only setting while that lasts
+BOOL g_bAutosaveEncodingTold = FALSE;  // The user knows that autosave is paused for this document
 BOOL g_bSaveInProgress = FALSE;   // Prevent concurrent saves/autosave reentrancy
 BOOL g_bInMenuLoop = FALSE;       // TRUE while the user is navigating the menu bar
 
@@ -674,6 +684,7 @@ enum SaveTextFailure {
     SAVE_TEXT_FAILURE_NONE = 0,
     SAVE_TEXT_FAILURE_OUT_OF_MEMORY,
     SAVE_TEXT_FAILURE_CONVERT,
+    SAVE_TEXT_FAILURE_ENCODING,  // some characters do not exist in the file's encoding
     SAVE_TEXT_FAILURE_CREATE,
     SAVE_TEXT_FAILURE_WRITE
 };
@@ -756,7 +767,11 @@ void SaveCurrentREPLFilter();
 void UpdateFilterDisplay();
 void UpdateMenuStates(HWND hwnd);
 void BuildFilterMenu(HWND hwnd);
-void DoAutosave();
+void DoAutosave(BOOL bMayNotify = TRUE);
+static void SetReadOnly(BOOL bReadOnly);
+static void SetDocumentEncoding(UINT uEncoding, BOOL bTextIncomplete = FALSE);
+static void GetEncodingName(UINT uEncoding, LPWSTR pszName, int cchName);
+static UINT ReadResumeEncodingFromINI();
 void StartAutosaveTimer(HWND hwnd);
 void FlashStatusBarMessage(LPCWSTR pszText, UINT durationMs);
 void LoadMRU();
@@ -1114,8 +1129,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE /* hPrevInstance */,
                     wcscpy(g_szOriginalFilePath, szOriginalPath);
                     g_bIsResumedFile = TRUE;
                     g_bModified = TRUE;
+                    SetDocumentEncoding(ReadResumeEncodingFromINI());
 
                     UpdateTitle(g_hWndMain);
+                    UpdateStatusBar();
                 }
 
                 g_bNoMRU = bPrevNoMRU;
@@ -3532,7 +3549,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         {
             if (!wParam) { // app is being deactivated
                 if (g_bAutosaveEnabled && g_bAutosaveOnFocusLoss) {
-                    DoAutosave();
+                    DoAutosave(FALSE);  // a message would pull the user back from the other application
                 }
             }
             return 0;
@@ -3650,9 +3667,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                     FileReload();
                     break;
                 case ID_FILE_READONLY:
-                    g_bReadOnly = !g_bReadOnly;                    SendMessage(g_hWndEdit, EM_SETREADONLY, g_bReadOnly, 0);
-                    BuildFilterMenu(hwnd);  // Rebuild filter menu to update grayed state
-                    UpdateMenuStates(hwnd);  // Update Execute Filter / Start Interactive
+                    if (g_bTextIncomplete) {
+                        // Editing would allow a save that loses part of the file
+                        MsgBoxRes(hwnd, IDS_TEXT_INCOMPLETE, IDS_READONLY, MB_OK | MB_ICONWARNING);
+                        return 0;
+                    }
+                    SetReadOnly(!g_bReadOnly);
                     UpdateTitle();
                     return 0;
                 case ID_FILE_SAVE:
@@ -4991,7 +5011,26 @@ void WriteResumeToINI(const WCHAR* pszResumeFile, const WCHAR* pszOriginalPath)
     WriteINIValue(szIniPath, L"Resume", L"ResumeFile", pszResumeFile);
     WriteINIValue(szIniPath, L"Resume", L"OriginalPath", 
                   pszOriginalPath ? pszOriginalPath : L"");
+    // The recovery file itself is always UTF-8, so the encoding of the original
+    // has to be remembered separately.
+    WCHAR szEncoding[16];
+    _snwprintf(szEncoding, 16, L"%u", g_uEncoding);
+    WriteINIValue(szIniPath, L"Resume", L"Encoding", szEncoding);
     FlushIniCache();
+}
+
+//============================================================================
+// ReadResumeEncodingFromINI - Encoding of the original of the resumed document
+//============================================================================
+static UINT ReadResumeEncodingFromINI()
+{
+    WCHAR szIniPath[EXTENDED_PATH_MAX];
+    GetINIFilePath(szIniPath, EXTENDED_PATH_MAX);
+    UINT uEncoding = (UINT)ReadINIInt(szIniPath, L"Resume", L"Encoding", CP_UTF8);
+    // The INI may come from another computer or from an older version.
+    BOOL bKnown = uEncoding == ENCODING_UTF8_BOM || uEncoding == ENCODING_UTF16LE ||
+                  uEncoding == ENCODING_UTF16BE || (uEncoding != CP_ACP && IsValidCodePage(uEncoding));
+    return bKnown ? uEncoding : CP_UTF8;
 }
 
 //============================================================================
@@ -5058,10 +5097,14 @@ BOOL WriteResumeFileContent(LPCWSTR pszResumeFile)
     wcscpy(szSavedOriginalFilePath, g_szOriginalFilePath);
     
     // Use the working SaveTextFile() function to save content
-    // This ensures consistent UTF-8 encoding without bugs
+    // Always as UTF-8: recovery must not fail because of a character that the
+    // encoding of the original file does not have.
     // Pass FALSE to prevent deleting the resume file we're currently writing!
+    UINT uSavedEncoding = g_uEncoding;
+    g_uEncoding = CP_UTF8;
     BOOL bSuccess = SaveTextFile(pszResumeFile, FALSE);
-    
+    g_uEncoding = uSavedEncoding;
+
     // Restore document state (we're saving to resume file, not actually saving the document)
     wcscpy(g_szFileName, szSavedFileName);
     wcscpy(g_szFileTitle, szSavedFileTitle);
@@ -6234,12 +6277,19 @@ void UpdateStatusBar()
             }
         }
 
+        // Encoding only when it is not the usual one, to keep ordinary files short
+        WCHAR szEncoding[32] = L"";
+        if (g_uEncoding != CP_UTF8) {
+            wcscpy(szEncoding, L"    ");
+            GetEncodingName(g_uEncoding, szEncoding + 4, 28);
+        }
+
         if (!g_bAutoURLEnabled) {
             WCHAR szURLOff[32];
             LoadStringResource(IDS_STATUS_AUTOURL_OFF, szURLOff, 32);
-            _snwprintf(szStatus, 512, L"%s    %s    %s%s", posInfo, charInfo, szURLOff, szZoom);
+            _snwprintf(szStatus, 512, L"%s    %s%s    %s%s", posInfo, charInfo, szEncoding, szURLOff, szZoom);
         } else {
-            _snwprintf(szStatus, 512, L"%s    %s%s", posInfo, charInfo, szZoom);
+            _snwprintf(szStatus, 512, L"%s    %s%s%s", posInfo, charInfo, szEncoding, szZoom);
         }
         
         SendMessage(g_hWndStatus, SB_SETTEXT, 0, (LPARAM)szStatus);
@@ -6454,6 +6504,176 @@ LPSTR UTF16ToUTF8(LPCWSTR pszUTF16)
 }
 
 //============================================================================
+// GetWindowsCodePage - The 8-bit encoding of this Windows, for example 1250
+// CP_ACP cannot be used: our manifest makes it mean UTF-8 in this process.
+//============================================================================
+static UINT GetWindowsCodePage()
+{
+    DWORD dwCodePage = 0;
+    GetLocaleInfo(LOCALE_SYSTEM_DEFAULT, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER,
+                  (LPWSTR)&dwCodePage, sizeof(dwCodePage) / sizeof(WCHAR));
+    // Languages without an 8-bit code page report 0
+    return (dwCodePage == 0 || dwCodePage == CP_UTF8) ? 1252 : dwCodePage;
+}
+
+//============================================================================
+// GetEncodingName - Name of an encoding for the status bar and messages
+//============================================================================
+static void GetEncodingName(UINT uEncoding, LPWSTR pszName, int cchName)
+{
+    switch (uEncoding) {
+        case CP_UTF8:           wcscpy_s(pszName, cchName, L"UTF-8"); break;
+        case ENCODING_UTF8_BOM: wcscpy_s(pszName, cchName, L"UTF-8 BOM"); break;
+        case ENCODING_UTF16LE:  wcscpy_s(pszName, cchName, L"UTF-16 LE"); break;
+        case ENCODING_UTF16BE:  wcscpy_s(pszName, cchName, L"UTF-16 BE"); break;
+        default:                _snwprintf(pszName, cchName, L"Windows-%u", uEncoding); break;
+    }
+}
+
+//============================================================================
+// EncodeText - Convert UTF-16 text to the bytes of a file (caller must free)
+// pbLossy: receives TRUE if some characters do not exist in the encoding
+// Returns: NULL if the conversion failed
+//============================================================================
+static char* EncodeText(LPCWSTR pszText, int cchText, UINT uEncoding, DWORD* pcbData, BOOL* pbLossy)
+{
+    *pbLossy = FALSE;
+    char* pData;
+    if (uEncoding == ENCODING_UTF16LE || uEncoding == ENCODING_UTF16BE) {
+        *pcbData = ((DWORD)cchText + 1) * 2;
+        pData = (char*)malloc(*pcbData);
+        if (!pData) return NULL;
+        int nHigh = (uEncoding == ENCODING_UTF16LE) ? 1 : 0;  // offset of the high byte
+        for (int i = -1; i < cchText; i++) {
+            WCHAR ch = (i < 0) ? 0xFEFF : pszText[i];
+            pData[(i + 1) * 2 + nHigh] = (char)(ch >> 8);
+            pData[(i + 1) * 2 + 1 - nHigh] = (char)ch;
+        }
+        return pData;
+    }
+
+    BOOL bUtf8 = (uEncoding == CP_UTF8 || uEncoding == ENCODING_UTF8_BOM);
+    UINT uCodePage = bUtf8 ? CP_UTF8 : uEncoding;
+    // Without this flag Windows would quietly store similar characters instead
+    DWORD dwFlags = bUtf8 ? 0 : WC_NO_BEST_FIT_CHARS;
+    int cbBom = (uEncoding == ENCODING_UTF8_BOM) ? 3 : 0;
+    int cbText = cchText ? WideCharToMultiByte(uCodePage, dwFlags, pszText, cchText, NULL, 0, NULL, NULL) : 0;
+    if (cchText && !cbText) return NULL;
+    pData = (char*)malloc(cbBom + cbText + 1);
+    if (!pData) return NULL;
+    memcpy(pData, "\xEF\xBB\xBF", cbBom);
+    if (cchText) {
+        WideCharToMultiByte(uCodePage, dwFlags, pszText, cchText, pData + cbBom, cbText,
+                            NULL, bUtf8 ? NULL : pbLossy);
+    }
+    *pcbData = cbBom + cbText;
+    return pData;
+}
+
+//============================================================================
+// DecodeText - Convert the bytes of a file to UTF-16 text (caller must free)
+// Recognises UTF-16 and UTF-8 by their byte order mark and UTF-8 by its validity;
+// everything else is read in the Windows code page.
+// pbIncomplete: receives TRUE if saving the text would not give the same data
+// Returns: NULL if the conversion failed
+//============================================================================
+static LPWSTR DecodeText(const char* pData, DWORD cbData, UINT* puEncoding, BOOL* pbIncomplete)
+{
+    *pbIncomplete = FALSE;
+    *puEncoding = CP_UTF8;
+    if (cbData > 0x7FFFFFFF) return NULL;
+
+    if (cbData >= 3 && memcmp(pData, "\xEF\xBB\xBF", 3) == 0) {
+        *puEncoding = ENCODING_UTF8_BOM;
+        pData += 3;
+        cbData -= 3;
+    } else if (cbData >= 2 && (memcmp(pData, "\xFF\xFE", 2) == 0 || memcmp(pData, "\xFE\xFF", 2) == 0)) {
+        *puEncoding = (pData[0] == '\xFF') ? ENCODING_UTF16LE : ENCODING_UTF16BE;
+        pData += 2;
+        cbData -= 2;
+    }
+
+    int cchText;
+    LPWSTR pszText;
+    if (*puEncoding == ENCODING_UTF16LE || *puEncoding == ENCODING_UTF16BE) {
+        cchText = cbData / 2;
+        *pbIncomplete = (cbData % 2) != 0;
+        pszText = (LPWSTR)malloc((cchText + 1) * sizeof(WCHAR));
+        if (!pszText) return NULL;
+        int nHigh = (*puEncoding == ENCODING_UTF16LE) ? 1 : 0;
+        for (int i = 0; i < cchText; i++) {
+            pszText[i] = (WCHAR)(((BYTE)pData[i * 2 + nHigh] << 8) | (BYTE)pData[i * 2 + 1 - nHigh]);
+        }
+    } else {
+        UINT uCodePage = CP_UTF8;
+        DWORD dwFlags = MB_ERR_INVALID_CHARS;
+        cchText = cbData ? MultiByteToWideChar(uCodePage, dwFlags, pData, cbData, NULL, 0) : 0;
+        if (cbData && !cchText) {
+            // Not valid UTF-8
+            dwFlags = 0;
+            if (*puEncoding == CP_UTF8) {
+                *puEncoding = uCodePage = GetWindowsCodePage();
+            } else {
+                *pbIncomplete = TRUE;  // it said it was UTF-8
+            }
+            cchText = MultiByteToWideChar(uCodePage, dwFlags, pData, cbData, NULL, 0);
+            if (!cchText) return NULL;
+        }
+        pszText = (LPWSTR)malloc((cchText + 1) * sizeof(WCHAR));
+        if (!pszText) return NULL;
+        if (cchText) MultiByteToWideChar(uCodePage, dwFlags, pData, cbData, pszText, cchText);
+
+        if (uCodePage != CP_UTF8) {
+            // East Asian code pages have invalid byte sequences; single-byte ones do not.
+            DWORD cbBack = 0;
+            BOOL bLossy = FALSE;
+            char* pBack = EncodeText(pszText, cchText, uCodePage, &cbBack, &bLossy);
+            *pbIncomplete = !pBack || bLossy || cbBack != cbData || memcmp(pBack, pData, cbData) != 0;
+            free(pBack);
+        }
+    }
+    pszText[cchText] = L'\0';
+
+    // The edit control would end the text at the first zero character. Show the
+    // symbol for it instead, so that the rest can at least be read.
+    for (int i = 0; i < cchText; i++) {
+        if (pszText[i] == L'\0') {
+            pszText[i] = 0x2400;
+            *pbIncomplete = TRUE;
+        }
+    }
+    // An incomplete text can only be saved elsewhere, as ordinary new text.
+    if (*pbIncomplete) *puEncoding = CP_UTF8;
+    return pszText;
+}
+
+//============================================================================
+// SetReadOnly - Switch read-only mode and everything that depends on it
+//============================================================================
+static void SetReadOnly(BOOL bReadOnly)
+{
+    g_bReadOnly = bReadOnly;
+    SendMessage(g_hWndEdit, EM_SETREADONLY, bReadOnly, 0);
+    BuildFilterMenu(g_hWndMain);   // Rebuild filter menu to update grayed state
+    UpdateMenuStates(g_hWndMain);  // Update Execute Filter / Start Interactive
+}
+
+//============================================================================
+// SetDocumentEncoding - Remember how the new document is stored
+// bTextIncomplete: TRUE = protect the file by read-only mode. The user's own
+// read-only setting comes back with the next document.
+//============================================================================
+static void SetDocumentEncoding(UINT uEncoding, BOOL bTextIncomplete)
+{
+    g_uEncoding = uEncoding;
+    g_bAutosaveEncodingTold = FALSE;
+    if (bTextIncomplete == g_bTextIncomplete) return;
+    if (bTextIncomplete) g_bReadOnlyBefore = g_bReadOnly;
+    g_bTextIncomplete = bTextIncomplete;
+    SetReadOnly(bTextIncomplete || g_bReadOnlyBefore);
+}
+
+//============================================================================
 // LoadTextFile - Load a text file into the RichEdit control
 // bClearResumeState: TRUE = delete resume file (explicit open), FALSE = keep it
 //============================================================================
@@ -6475,9 +6695,9 @@ BOOL LoadTextFile(LPCWSTR pszFileName, BOOL bClearResumeState)
         return FALSE;
     }
     
-    // Allocate buffer for UTF-8 data
-    LPSTR pszUTF8 = (LPSTR)malloc(dwFileSize + 1);
-    if (!pszUTF8) {
+    // Allocate buffer for file data
+    char* pData = (char*)malloc((size_t)dwFileSize + 1);
+    if (!pData) {
         CloseHandle(hFile);
         ShowError(IDS_ERROR_OUT_OF_MEMORY, L"Out of memory", 0);
         return FALSE;
@@ -6485,19 +6705,20 @@ BOOL LoadTextFile(LPCWSTR pszFileName, BOOL bClearResumeState)
     
     // Read file
     DWORD dwBytesRead;
-    if (!ReadFile(hFile, pszUTF8, dwFileSize, &dwBytesRead, NULL)) {
-        free(pszUTF8);
+    if (!ReadFile(hFile, pData, dwFileSize, &dwBytesRead, NULL)) {
+        free(pData);
         CloseHandle(hFile);
         ShowError(IDS_ERROR_READ_FILE, L"Could not read file", GetLastError());
         return FALSE;
     }
-    pszUTF8[dwBytesRead] = '\0';
     CloseHandle(hFile);
-    
+
     // Convert to UTF-16
-    LPWSTR pszUTF16 = UTF8ToUTF16(pszUTF8);
-    free(pszUTF8);
-    
+    UINT uEncoding;
+    BOOL bTextIncomplete;
+    LPWSTR pszUTF16 = DecodeText(pData, dwBytesRead, &uEncoding, &bTextIncomplete);
+    free(pData);
+
     if (!pszUTF16) {
         ShowError(IDS_ERROR_CONVERT_ENCODING, L"Could not convert file encoding", 0);
         return FALSE;
@@ -6517,7 +6738,8 @@ BOOL LoadTextFile(LPCWSTR pszFileName, BOOL bClearResumeState)
     if (g_bReadOnly) {
         SendMessage(g_hWndEdit, EM_SETREADONLY, TRUE, 0);
     }
-    
+    SetDocumentEncoding(uEncoding, bTextIncomplete);
+
     // Update state
     wcscpy_s(g_szFileName, MAX_PATH, pszFileName);
     
@@ -6558,6 +6780,10 @@ BOOL LoadTextFile(LPCWSTR pszFileName, BOOL bClearResumeState)
     SetFocus(g_hWndEdit);
     SendMessage(g_hWndEdit, EM_SETSEL, 0, 0);
     SendMessage(g_hWndEdit, EM_SCROLLCARET, 0, 0);
+
+    if (bTextIncomplete) {
+        MsgBoxRes(g_hWndMain, IDS_TEXT_INCOMPLETE, IDS_READONLY, MB_OK | MB_ICONWARNING);
+    }
 
     return TRUE;
 }
@@ -6695,27 +6921,30 @@ BOOL SaveTextFileInternal(LPCWSTR pszFileName, BOOL bClearResumeState, DWORD* pL
     }
     
     // Get text from RichEdit control
-    GetWindowText(g_hWndEdit, pszUTF16, cchText + 1);
-    
-    // Convert to UTF-8
-    LPSTR pszUTF8 = UTF16ToUTF8(pszUTF16);
+    cchText = GetWindowText(g_hWndEdit, pszUTF16, cchText + 1);
+
+    // Convert to the encoding of the file
+    DWORD cbData = 0;
+    BOOL bLossy = FALSE;
+    char* pData = EncodeText(pszUTF16, cchText, g_uEncoding, &cbData, &bLossy);
     free(pszUTF16);
-    
-    if (!pszUTF8) {
+
+    if (!pData || bLossy) {
+        SaveTextFailure failure = pData ? SAVE_TEXT_FAILURE_ENCODING : SAVE_TEXT_FAILURE_CONVERT;
+        free(pData);
         if (pFailure) {
-            *pFailure = SAVE_TEXT_FAILURE_CONVERT;
+            *pFailure = failure;
         }
         if (bShowErrors) {
-            ShowSaveTextFailure(SAVE_TEXT_FAILURE_CONVERT, 0);
+            ShowSaveTextFailure(failure, 0);
         }
         return FALSE;
     }
-    
-    // Write UTF-8 data (without BOM)
+
     BOOL bOpened = FALSE;
-    BOOL bWritten = WriteFileSafely(pszFileName, pszUTF8, (DWORD)strlen(pszUTF8), &bOpened);
+    BOOL bWritten = WriteFileSafely(pszFileName, pData, cbData, &bOpened);
     DWORD dwError = GetLastError();
-    free(pszUTF8);
+    free(pData);
     if (!bWritten) {
         SaveTextFailure failure = bOpened ? SAVE_TEXT_FAILURE_WRITE : SAVE_TEXT_FAILURE_CREATE;
         if (pFailure) {
@@ -6760,6 +6989,8 @@ void FinalizeSuccessfulSave(LPCWSTR pszFileName, BOOL bClearResumeState)
     // (Autosaves shouldn't affect the "unsaved changes" state)
     if (bClearResumeState) {
         g_bModified = FALSE;
+        // After Save As of an incomplete text, the new file holds just this text
+        SetDocumentEncoding(g_uEncoding);
     }
 
     if (bClearResumeState) {
@@ -6862,6 +7093,37 @@ void ShowError(UINT uMessageID, LPCWSTR pszEnglishMessage, DWORD dwError)
 }
 
 //============================================================================
+// EncodingMsgBox - Message that names the encoding of the open file
+//============================================================================
+static int EncodingMsgBox(UINT uMessageID, UINT uFlags)
+{
+    WCHAR szTemplate[512], szName[32], szMsg[560];
+    LoadStringResource(uMessageID, szTemplate, 512);
+    GetEncodingName(g_uEncoding, szName, 32);
+    _snwprintf(szMsg, 560, szTemplate, szName);
+    szMsg[559] = L'\0';
+    return MessageBox(g_hWndMain, szMsg, L"RichEditor", uFlags);
+}
+
+//============================================================================
+// SaveTextFileOrConvert - Save for the user, offering UTF-8 if the encoding of
+// the file cannot store the text. If the user declines, *pFailure is NONE.
+//============================================================================
+static BOOL SaveTextFileOrConvert(LPCWSTR pszFileName, DWORD* pLastError, SaveTextFailure* pFailure)
+{
+    if (SaveTextFileSilently(pszFileName, TRUE, pLastError, pFailure)) return TRUE;
+    if (*pFailure != SAVE_TEXT_FAILURE_ENCODING) return FALSE;
+
+    if (EncodingMsgBox(IDS_ENCODING_PROMPT, MB_YESNO | MB_ICONWARNING) != IDYES) {
+        *pFailure = SAVE_TEXT_FAILURE_NONE;
+        return FALSE;
+    }
+    // Stays UTF-8 even if this save fails, because the administrator save follows
+    g_uEncoding = CP_UTF8;
+    return SaveTextFileSilently(pszFileName, TRUE, pLastError, pFailure);
+}
+
+//============================================================================
 // ShowSaveTextFailure - Display save errors based on failure type
 //============================================================================
 void ShowSaveTextFailure(SaveTextFailure failure, DWORD dwError)
@@ -6871,6 +7133,7 @@ void ShowSaveTextFailure(SaveTextFailure failure, DWORD dwError)
             ShowError(IDS_ERROR_OUT_OF_MEMORY, L"Out of memory", 0);
             break;
         case SAVE_TEXT_FAILURE_CONVERT:
+        case SAVE_TEXT_FAILURE_ENCODING:
             ShowError(IDS_ERROR_CONVERT_TEXT_ENCODING, L"Could not convert text encoding", 0);
             break;
         case SAVE_TEXT_FAILURE_CREATE:
@@ -8226,6 +8489,7 @@ void FileNew()
     g_szFileName[0] = L'\0';
     g_szFileTitle[0] = L'\0';
     g_bModified = FALSE;
+    SetDocumentEncoding(CP_UTF8);
     wcscpy(g_szCurrentFileExtension, L"txt");  // Reset to txt for new file
 
     ClearBookmarks();
@@ -8287,6 +8551,7 @@ void FileNewFromTemplate(int nTemplateIndex)
     g_szFileName[0] = L'\0';
     g_szFileTitle[0] = L'\0';
     g_bModified = TRUE;  // Mark as modified (has unsaved template content)
+    SetDocumentEncoding(CP_UTF8);
 
     ClearBookmarks();
     g_szBookmarkSectionKey[0] = L'\0';
@@ -8865,8 +9130,10 @@ void FileReload()
         wcscpy_s(szTargetPath, EXTENDED_PATH_MAX, g_szFileName);
     }
 
+    UINT uSavedEncoding = g_uEncoding;
     if (LoadTextFile(szTargetPath, FALSE)) {
         if (bWasResumed) {
+            SetDocumentEncoding(uSavedEncoding);  // the recovery file is always UTF-8
             wcscpy_s(g_szFileName, EXTENDED_PATH_MAX, szSavedFileName);
             wcscpy_s(g_szFileTitle, MAX_PATH, szSavedFileTitle);
             wcscpy_s(g_szResumeFilePath, EXTENDED_PATH_MAX, szSavedResumeFilePath);
@@ -8955,7 +9222,7 @@ BOOL FileSave()
     
     DWORD dwLastError = 0;
     SaveTextFailure failure = SAVE_TEXT_FAILURE_NONE;
-    if (SaveTextFileSilently(g_szFileName, TRUE, &dwLastError, &failure)) {
+    if (SaveTextFileOrConvert(g_szFileName, &dwLastError, &failure)) {
         g_bSaveInProgress = FALSE;
         return TRUE;
     }
@@ -9116,7 +9383,7 @@ BOOL FileSaveAs()
 
         DWORD dwLastError = 0;
         SaveTextFailure failure = SAVE_TEXT_FAILURE_NONE;
-        if (SaveTextFileSilently(szFile, TRUE, &dwLastError, &failure)) {
+        if (SaveTextFileOrConvert(szFile, &dwLastError, &failure)) {
             SetFocus(g_hWndEdit);
             g_bSaveInProgress = FALSE;
             return TRUE;
@@ -12813,7 +13080,7 @@ void FlashStatusBarMessage(LPCWSTR pszText, UINT durationMs)
     SetTimer(g_hWndMain, IDT_AUTOSAVE_FLASH, durationMs, NULL);
 }
 
-void DoAutosave()
+void DoAutosave(BOOL bMayNotify)
 {
     // Only autosave if:
     // 1. Autosave is enabled
@@ -12839,7 +13106,9 @@ void DoAutosave()
     g_bSaveInProgress = TRUE;
 
     // Save the file silently (passing FALSE to preserve resume file and MRU behavior)
-    if (SaveTextFile(g_szFileName, FALSE)) {
+    DWORD dwLastError = 0;
+    SaveTextFailure failure = SAVE_TEXT_FAILURE_NONE;
+    if (SaveTextFileSilently(g_szFileName, FALSE, &dwLastError, &failure)) {
         // Autosave succeeded - clear the modified flag
         g_bModified = FALSE;
         UpdateTitle();  // Remove asterisk from title bar
@@ -12848,6 +13117,15 @@ void DoAutosave()
         WCHAR szFlash[64];
         LoadStringResource(IDS_AUTOSAVED_FLASH, szFlash, 64);
         FlashStatusBarMessage(szFlash, 1000);
+    } else if (failure == SAVE_TEXT_FAILURE_ENCODING) {
+        // Say it once per document, and only while the user is working here.
+        // Otherwise the next timer tick in the foreground says it.
+        if (bMayNotify && !g_bAutosaveEncodingTold && GetForegroundWindow() == g_hWndMain) {
+            g_bAutosaveEncodingTold = TRUE;
+            EncodingMsgBox(IDS_ENCODING_AUTOSAVE, MB_OK | MB_ICONWARNING);
+        }
+    } else {
+        ShowSaveTextFailure(failure, dwLastError);
     }
 
     g_bSaveInProgress = FALSE;

@@ -15,7 +15,10 @@ This is the concise, current guide for contributors and AI agents. The detailed 
 
 - **Accessibility first:** menu labels must remain screen-reader friendly.
 - **Single-file bias:** new functionality generally lives in `src/main.cpp`.
-- **UTF-8 (no BOM):** for text files written by the app.
+- **Encodings:** new files are UTF-8 without BOM; an opened file keeps its encoding (`g_uEncoding`).
+  Only UTF-8, UTF-16 and the Windows code page are supported. `CP_ACP` means UTF-8 in this process
+  because of the manifest; use `GetWindowsCodePage()`. Every path that replaces the document must
+  call `SetDocumentEncoding`.
 - **UNC paths:** avoid Win32 INI APIs (no `GetPrivateProfileString`).
 - **Small binary size:** prefer refactors over new code; report old/new sizes for feature changes.
 - **User examples are strictly confidential:** any file path, folder name, username, or other

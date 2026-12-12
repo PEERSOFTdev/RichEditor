@@ -19,7 +19,7 @@ RichEditor is very explicit about state. The title bar uses:
 
 ### Status Bar
 
-The status bar is built for accessibility and precision. It shows the cursor **position** (tab-aware), the **character** under the caret, and the **currently selected filter**.
+The status bar is built for accessibility and precision. It shows the cursor **position** (tab-aware), the **character** under the caret, and the **currently selected filter**. If the file is stored in anything other than plain UTF-8, the **encoding** follows the character, for example `Windows-1250`.
 
 When word wrap is ON, the position shows **visual** and **physical** values (soft-wrap vs. real line breaks). This is important for screen readers and for exact column work.
 
@@ -29,7 +29,11 @@ Advanced: the character field includes Unicode codes, control characters, surrog
 
 Undo/Redo labels describe the last action (Typing, Paste, Replace All, etc.). Insert/Overtype mode toggles with the **Insert** key. `F5` inserts a time/date string based on your configuration.
 
-Files are saved as UTF‑8 without BOM. Line endings are preserved when possible; default save uses Windows CRLF.
+New files are saved as UTF‑8 without BOM. Every file is saved with Windows CRLF line endings, even if it had others before. An existing file keeps the encoding it was opened with. RichEditor recognises UTF‑8 (with or without BOM) and UTF‑16 with BOM; any other file is read in the 8-bit encoding of your Windows, for example Windows‑1250 in Czech or Windows‑1252 in English. A file that contains only plain English letters counts as UTF‑8.
+
+If you type a character that the encoding of the file cannot store, such as an emoji in a Windows‑1250 file, saving asks whether to convert the file to UTF‑8. Until you decide, autosave is paused for that file and a message tells you so once.
+
+A file that is not really text, for example one containing zero bytes, opens read-only with a warning, because RichEditor could not save it back complete. Read-only mode cannot be switched off for it. Zero bytes appear as the symbol `␀`.
 
 While saving, the new text is first written to a temporary file in the same folder and then swapped with the original. If the disk is full or the computer stops during a save, the original stays complete. Where such a swap is not possible (for example files inside WSL, symbolic links and hard links), the file is written directly: a full disk still does no harm, but an interruption at that moment can damage the file. If you ever find a file whose name ends in `.tmp` with `.~` before it next to your document, it was left by an interrupted save and may contain the newest text.
 
@@ -318,6 +322,7 @@ Autosave recovery data:
 
 - `ResumeFile`: path to the current recovery file (set at runtime; cleared after a successful load).
 - `OriginalPath`: original path (empty for untitled files).
+- `Encoding`: code page number of the original file; the recovery file itself is always UTF‑8.
 
 Recovery files are stored in `%TEMP%\RichEditor\` by default, or in the folder set by `AutoSaveTempDir`.
 

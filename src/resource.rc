@@ -99,7 +99,7 @@ BEGIN
     LTEXT "", IDC_RICHEDIT_VERSION_PATH, 40, 65, 190, 10  // RichEdit DLL path (filled at runtime)
     LTEXT "", IDC_STATIC, 10, 77, 220, 1, SS_ETCHEDHORZ
     LTEXT "Key features:", IDC_STATIC, 10, 83, 220, 10
-    LTEXT "• UTF-8 plain text (no BOM) · autosave on timer and focus loss", IDC_STATIC, 20, 95, 210, 10
+    LTEXT "• UTF-8, UTF-16 and Windows encodings · autosave", IDC_STATIC, 20, 95, 210, 10
     LTEXT "• Word wrap · visual Ln/Col status · Go to Line", IDC_STATIC, 20, 106, 210, 10
     LTEXT "• Find/Replace with history, undo, and escape sequences", IDC_STATIC, 20, 117, 210, 10
     LTEXT "• External filter/pipe system · template insertion (F5)", IDC_STATIC, 20, 128, 210, 10
@@ -369,6 +369,9 @@ BEGIN
       IDS_RELOADED_FLASH              "[Reloaded]"
       IDS_AUTOSAVED_FLASH             "[Autosaved]"
       IDS_RELOAD_NO_RESUME_FILE       "No recovery file is available to reload. Use File -> Open to load the file directly."
+      IDS_TEXT_INCOMPLETE             "This file contains data that RichEditor cannot keep as text. It was opened read-only, so that it cannot be damaged."
+      IDS_ENCODING_PROMPT             "The text contains characters that cannot be stored in the encoding of this file (%s).\n\nSave the file as UTF-8 instead? If you choose No, the file will not be saved."
+      IDS_ENCODING_AUTOSAVE           "Autosave is paused for this file. The text contains characters that cannot be stored in its encoding (%s). Save the file yourself (Ctrl+S) to convert it to UTF-8, or remove those characters."
 END
 // ============================================================================
 LANGUAGE LANG_CZECH, SUBLANG_DEFAULT
@@ -462,7 +465,7 @@ BEGIN
     LTEXT "", IDC_RICHEDIT_VERSION_PATH, 40, 65, 190, 10  // Cesta k DLL RichEdit (vyplněno při běhu)
     LTEXT "", IDC_STATIC, 10, 77, 220, 1, SS_ETCHEDHORZ
     LTEXT "Hlavní vlastnosti:", IDC_STATIC, 10, 83, 220, 10
-    LTEXT "• UTF-8 prostý text (bez BOM) · automatické ukládání", IDC_STATIC, 20, 95, 210, 10
+    LTEXT "• Kódování UTF-8, UTF-16 a Windows · automatické ukládání", IDC_STATIC, 20, 95, 210, 10
     LTEXT "• Zalamování řádků · vizuální Ř/Sl · přejít na řádek", IDC_STATIC, 20, 106, 210, 10
     LTEXT "• Hledání/Nahrazení s historií, zpět a escape sekvencemi", IDC_STATIC, 20, 117, 210, 10
     LTEXT "• Filtry a příkazy roury · vkládání šablon (F5)", IDC_STATIC, 20, 128, 210, 10
@@ -686,4 +689,7 @@ BEGIN
       IDS_RELOADED_FLASH              "[Znovu načteno]"
       IDS_AUTOSAVED_FLASH             "[Automaticky uloženo]"
       IDS_RELOAD_NO_RESUME_FILE       "Není k dispozici žádný soubor obnovení k načtení. Použijte Soubor -> Otevřít pro přímé načtení souboru."
+      IDS_TEXT_INCOMPLETE             "Tento soubor obsahuje data, která RichEditor nedokáže uchovat jako text. Byl otevřen pouze ke čtení, aby se nemohl poškodit."
+      IDS_ENCODING_PROMPT             "Text obsahuje znaky, které nelze uložit v kódování tohoto souboru (%s).\n\nUložit soubor v kódování UTF-8? Pokud zvolíte Ne, soubor se neuloží."
+      IDS_ENCODING_AUTOSAVE           "Automatické ukládání tohoto souboru je pozastaveno. Text obsahuje znaky, které nelze uložit v jeho kódování (%s). Uložte soubor ručně (Ctrl+S) a převeďte jej do UTF-8, nebo tyto znaky odstraňte."
 END

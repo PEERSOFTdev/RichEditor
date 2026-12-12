@@ -33,7 +33,7 @@ The tests use a message-only window and replace the calls that open dialogs, tak
 focus, play sounds or start programs, so they do not disturb a screen reader.
 
 What they do not cover: the real main window, menus, dialogs, speech, the UAC
-prompt of an administrator save, the MSVC build, and any RichEdit version other than the
+prompt of an administrator save, the MSVC build (see 6.5), and any RichEdit version other than the
 system one (7.5, class `RICHEDIT50W`, at the time of writing).
 
 ## 4. Facts established (2026-12-12)
@@ -41,10 +41,9 @@ system one (7.5, class `RICHEDIT50W`, at the time of writing).
 - The manifest sets the process code page to UTF-8. `CP_ACP` therefore means
   UTF-8 in this program, and a fallback to the system code page has to ask for it
   with `GetLocaleInfo` and `LOCALE_IDEFAULTANSICODEPAGE`.
-- RichEdit 7.5 replaces U+FFFD with an ordinary space when text is set. Measured
-  with a separate program: the decoded text `0061 FFFD 0062` came back from the
-  control as `0061 0020 0062`. Looking for U+FFFD in the control therefore cannot
-  reveal a bad decode; it has to be detected before the text is set.
+- The edit control changes some characters by itself (6.9), U+FFFD among them.
+  Looking for U+FFFD in the control therefore cannot reveal a bad decode; it has to
+  be detected before the text is set.
 - `bd init` makes its own Git commit and registers the Git remote as a sync
   target. The beads database was therefore created in a clone without a remote
   and moved here, and `dolt.local-only` is set. Beads reach GitHub only through
@@ -52,22 +51,12 @@ system one (7.5, class `RICHEDIT50W`, at the time of writing).
 
 ## 6. Open questions
 
-### 6.1 Encoding (`re-i98`, `re-34u`)
+### 6.1 Encoding (`re-i98`, `re-34u`, closed)
 
-`LoadTextFile` always decodes as UTF-8, with no validity check, and
-`UTF8ToUTF16` stops at the first zero byte. Autosave is on by default, every
-minute and on switching to another application. Measured by the tests as open,
-type one character, autosave:
-
-- Windows-1250 text: every letter with a diacritic becomes a space.
-- UTF-16 LE `text`: the file becomes two spaces, `t` and the typed character.
-- UTF-16 BE `text`: the file becomes two spaces and the typed character.
-- `before`, a zero byte, `after`: everything from the zero byte on is lost.
-
-No message appears in any of these cases.
-
-A UTF-8 byte order mark is kept as the first character of the text. Only the INI
-loaders strip it.
+`DecodeText` and `EncodeText` convert between the file and the editor, and
+`g_uEncoding` remembers the encoding of the open file. Until 2026-12-12 every file
+was decoded as UTF-8 without a validity check, and autosave silently wrote the
+damaged text back.
 
 Decided by the owner (2026-12-12):
 
@@ -75,15 +64,25 @@ Decided by the owner (2026-12-12):
   on Western European systems) are supported, as in the old Notepad. No other
   encoding is assumed or offered, so no command for choosing one is planned.
 - Saving keeps the encoding the file was opened with. New files are UTF-8.
+- The status bar shows the encoding when it is not plain UTF-8. There is no message,
+  because nothing is at risk if the user does not know it.
 
-Consequences for the fix:
+How it behaves, all covered by tests:
 
-- UTF-16 with a byte order mark and valid UTF-8 can be recognised reliably.
-  Everything else is read in the Windows code page (see section 4), and the
-  encoding is announced when the file opens.
-- Text typed later may not exist in the file's encoding, for example an emoji in
-  Windows-1250. Saving must then ask, and autosave must not write.
-- Autosave must never write a file that did not decode cleanly.
+- UTF-16 is recognised by its byte order mark and UTF-8 by its validity. Everything
+  else is read in the Windows code page (see section 4). In the single-byte code
+  pages 1250 to 1258 and 874, all 255 non-zero bytes survive a round trip
+  (measured), so such a file is always kept exactly.
+- If the text contains a character that the encoding lacks, Save offers UTF-8.
+  Autosave does not write, and says so once per document, but only while the editor
+  is in the foreground.
+- A text that cannot be held completely (zero bytes, half a UTF-16 unit, a UTF-8
+  mark on invalid UTF-8) opens read-only, and the mode cannot be switched off.
+- The recovery file is always UTF-8; the INI key `Encoding` keeps the original.
+
+Not tested: the real dialogs and how they are spoken, Save As, recovery after a real
+Windows shutdown, and East Asian code pages, whose invalid sequences are checked by
+converting the text back.
 
 ### 6.2 Crash-safe saving (`re-emo`, closed)
 
@@ -104,15 +103,15 @@ Limits: `\\wsl.localhost` answers `ReplaceFile` with error 50, not supported, so
 files there are written in place. Space is reserved first, so a full disk does no
 damage, but a crash in that moment can. Not tested: a real crash or unplugged
 drive, USB drives with FAT or exFAT, SMB shares, cloud folders, symbolic links, the
-elevated process after a real UAC prompt, and the MSVC build.
+elevated process after a real UAC prompt.
 
 Found on the way: the administrator save restores the old modification time
 (`re-6uu`).
 
 ### 6.3 Line endings (`re-2yy`)
 
-A file with LF line endings is saved with CRLF. The user manuals say line endings
-are preserved when possible; that is not true today.
+A file with LF line endings is saved with CRLF. The user manuals used to say that
+line endings are preserved when possible; they now describe what really happens.
 
 Open: what to do with files that mix both styles.
 
@@ -121,8 +120,8 @@ Open: what to do with files that mix both styles.
 Opening a path over 259 characters, with the `\\?\` prefix, leaves the editor
 with an empty file name, because the copy is limited to `MAX_PATH` although the
 buffer is larger. Without the prefix such a path probably does not open at all,
-because the manifest has no long path opt-in; not tested. The MSVC runtime is
-expected to end the program instead; not tested.
+because the manifest has no long path opt-in; not tested. In an MSVC build the
+runtime ends the whole program instead, confirmed with the tests on 2026-12-12.
 
 From reading the code: the function that writes the recovery file (called by
 `SaveToResumeFile`) copies `g_szFileName` with no limit into a `MAX_PATH` buffer.
@@ -132,6 +131,11 @@ Fixing the first bug alone would expose this one.
 
 `.github/workflows/build.yml` builds MSVC only for version tags, and runs no
 tests. The tests need Windows, so they belong in a job on a Windows runner.
+
+Tried by hand on 2026-12-12 with Visual Studio 2022 Build Tools and the release
+options of `build_msvc.bat`: the program and the tests build, and every test passes up
+to the long path one, which ends the program (6.4). The tests additionally need
+`advapi32.lib`. The compiler reports warnings on 29 lines of older code (`re-yf9`).
 
 ### 6.6 Release (`re-17h`)
 
@@ -175,3 +179,15 @@ first).
 Present: `AGENTS.md`, `README.md`, `LICENSE`, this file, beads and `run-tests`.
 Missing: `.gitattributes`, `LEGAL.md` and a release script. Two tracked files have
 mixed line endings, so adding `.gitattributes` will touch them.
+
+### 6.9 Characters changed by the edit control (`re-2ab`)
+
+Measured on RichEdit 7.5 by setting and reading back every character from U+0001 to
+U+FFFF. Opening and saving a file changes these without a message:
+
+- To a space: U+0007, U+FDD0 to U+FDEF and U+FFF9 to U+FFFF.
+- To a line break: U+000B, U+2028 and U+2029. U+000A and U+000D become one too, which
+  is the line ending question in 6.3.
+
+Open: whether to protect such files, warn, or accept it. Read-only mode would be
+harsh for a text with a single such character.
