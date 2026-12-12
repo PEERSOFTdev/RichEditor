@@ -31,6 +31,8 @@ Popisky Zpět/Znovu popisují poslední akci (Psaní, Vložit, Nahradit vše, ..
 
 Soubory se ukládají v kódování UTF‑8 bez značky BOM (značka pořadí bajtů). Konce řádků se podle možnosti zachovávají; výchozí ukládání používá CRLF (návrat vozíku + nový řádek).
 
+Při ukládání se nový text nejprve zapíše do dočasného souboru ve stejné složce a ten se pak vymění s původním souborem. Když je disk plný nebo se počítač během ukládání zastaví, původní soubor zůstane celý. Kde taková výměna není možná (například u souborů uvnitř WSL, symbolických a pevných odkazů), zapisuje se přímo do souboru: plný disk ani tak nic nepoškodí, ale přerušení v tu chvíli může soubor poškodit. Pokud vedle dokumentu najdete soubor s příponou `.tmp`, před kterou je v názvu `.~`, zůstal tam po přerušeném ukládání a může obsahovat nejnovější text.
+
 Pokud se uložení nezdaří z důvodu odepřeného přístupu k chráněné cestě, editor nabídne opakování s oprávněními správce. Zobrazí se dialog UAC (řízení přístupu uživatelů); po potvrzení se soubor uloží prostřednictvím dočasné kopie. Platí pro Uložit (`Ctrl+S`) i Uložit jako.
 
 Pokročilé: `SelectAfterPaste=1` automaticky vybere vložený text. Psaní pak vybranou část nahradí.

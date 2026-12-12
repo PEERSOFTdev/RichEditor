@@ -25,15 +25,15 @@ The wrap ruler (bead `re-ai7`) stays planned, with no hurry.
 ## 3. Tests
 
 `./run-tests` builds `tests/test_main.cpp`, which includes the unmodified
-`src/main.cpp`, and runs it on Windows. It expects 11 tests, 8 of which currently
-fail because of known open bugs. A known-bug test that starts passing fails the
+`src/main.cpp`, and runs it on Windows. The expected number of tests and of known
+open bugs is at the top of the script. A known-bug test that starts passing fails the
 run until its bead is removed from the test table.
 
 The tests use a message-only window and replace the calls that open dialogs, take
 focus, play sounds or start programs, so they do not disturb a screen reader.
 
-What they do not cover: the real main window, menus, dialogs, speech, the
-administrator save path, the MSVC build, and any RichEdit version other than the
+What they do not cover: the real main window, menus, dialogs, speech, the UAC
+prompt of an administrator save, the MSVC build, and any RichEdit version other than the
 system one (7.5, class `RICHEDIT50W`, at the time of writing).
 
 ## 4. Facts established (2026-12-12)
@@ -86,15 +86,29 @@ Consequences for the fix:
 Open: whether the user needs a command to reopen a file in another encoding or to
 save in a chosen one.
 
-### 6.2 Crash-safe saving (`re-emo`)
+### 6.2 Crash-safe saving (`re-emo`, closed)
 
-`SaveTextFileInternal` opens the target with `CREATE_ALWAYS`, which empties it
-before anything is written. With a simulated full disk, the original file ended up
-empty. The failure is reported to the user. `FlushIniCache` uses the same pattern
-for the settings file; that is from reading the code, not tested.
+Documents, the administrator save and the settings file are written by
+`WriteFileSafely`: a complete temporary file is swapped in with `ReplaceFile`, or
+the file is written in place where that is not possible. Until 2026-12-12 all three
+opened the target with `CREATE_ALWAYS`, and the tests showed each of them empty after
+a simulated full disk. What the tests establish now:
 
-Open: a temporary file plus `ReplaceFile` keeps attributes and permissions but may
-not work on every network or cloud folder, so a fallback is needed.
+- The original is complete at every step of a save, and after a full disk.
+- Attributes, creation time, an extra stream and permissions survive. `ReplaceFile`
+  keeps all of these by itself on NTFS.
+- A hidden file can be saved; `CREATE_ALWAYS` used to fail on it with access denied.
+- If `ReplaceFile` fails after removing the original, the new text is moved into
+  its place. If that fails too, the temporary file is kept.
+
+Limits: `\\wsl.localhost` answers `ReplaceFile` with error 50, not supported, so
+files there are written in place. Space is reserved first, so a full disk does no
+damage, but a crash in that moment can. Not tested: a real crash or unplugged
+drive, USB drives with FAT or exFAT, SMB shares, cloud folders, symbolic links, the
+elevated process after a real UAC prompt, and the MSVC build.
+
+Found on the way: the administrator save restores the old modification time
+(`re-6uu`).
 
 ### 6.3 Line endings (`re-2yy`)
 

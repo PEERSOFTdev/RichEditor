@@ -31,6 +31,8 @@ Undo/Redo labels describe the last action (Typing, Paste, Replace All, etc.). In
 
 Files are saved as UTF‑8 without BOM. Line endings are preserved when possible; default save uses Windows CRLF.
 
+While saving, the new text is first written to a temporary file in the same folder and then swapped with the original. If the disk is full or the computer stops during a save, the original stays complete. Where such a swap is not possible (for example files inside WSL, symbolic links and hard links), the file is written directly: a full disk still does no harm, but an interruption at that moment can damage the file. If you ever find a file whose name ends in `.tmp` with `.~` before it next to your document, it was left by an interrupted save and may contain the newest text.
+
 If saving fails because the target path requires administrator access, the editor prompts you to retry with elevated permissions. A UAC dialog will appear; if you approve, the file is saved using a temporary staging copy. This applies to both Save (`Ctrl+S`) and Save As.
 
 Advanced: `SelectAfterPaste=1` selects pasted text automatically. Typing replaces the selection; this is a power feature, not a default.

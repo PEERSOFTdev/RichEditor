@@ -77,6 +77,7 @@ This is the concise, current guide for contributors and AI agents. The detailed 
 - `FileSave` / `FileSaveAs`: attempt silent save via `SaveTextFileSilently`; on `ERROR_ACCESS_DENIED` → `PerformElevatedSave`.
 - `SaveTextFileSilently` → `SaveTextFileInternal(..., bShowErrors=FALSE)`: writes file without showing errors; returns failure type and Win32 error via out-params.
 - `SaveTextFileInternal`: canonical implementation; all save wrappers delegate here.
+- `WriteFileSafely`: the only function that may overwrite a user's file or the INI. It swaps in a complete temporary file and falls back to writing in place. Never open such a file with `CREATE_ALWAYS`, which empties it before anything is written.
 - `SaveTextFile`: thin wrapper for `SaveTextFileInternal` with error display enabled (used by autosave and resume save).
 - `PerformElevatedSave`: stages content to `%TEMP%\RichEditor\`, launches self with `/elevated-save` via `ShellExecuteEx` (`runas`), waits, restores foreground.
 - `FinalizeSuccessfulSave`: single place that updates `g_szFileName`, clears modified flag, updates title and MRU after any successful save.

@@ -708,6 +708,7 @@ void UpdateBookmarksAfterEdit(LONG nEditPos, int nDelta);
 static void RefreshBookmarkLineIndices();
 LPWSTR UTF8ToUTF16(LPCSTR pszUTF8);
 LPSTR UTF16ToUTF8(LPCWSTR pszUTF16);
+static BOOL WriteFileSafely(LPCWSTR pszPath, const void* pData, DWORD cbData, BOOL* pbOpened = NULL);
 BOOL LoadTextFile(LPCWSTR pszFileName, BOOL bClearResumeState = TRUE);
 BOOL SaveTextFile(LPCWSTR pszFileName, BOOL bClearResumeState = TRUE);
 BOOL SaveTextFileInternal(LPCWSTR pszFileName, BOOL bClearResumeState, DWORD* pLastError, SaveTextFailure* pFailure, BOOL bUpdateState, BOOL bShowErrors);
@@ -5234,110 +5235,38 @@ BOOL ElevatedSaveWorker(LPCWSTR pszStagingPath, LPCWSTR pszTargetPath)
         return FALSE;
     }
 
-    HANDLE hSource = INVALID_HANDLE_VALUE;
-    HANDLE hDest = INVALID_HANDLE_VALUE;
-    BYTE* pBuffer = NULL;
-    BOOL bSuccess = FALSE;
-    const DWORD kBufferSize = 64 * 1024;
-    DWORD dwAttributes = INVALID_FILE_ATTRIBUTES;
-    DWORD dwOriginalAttributes = INVALID_FILE_ATTRIBUTES;
-    BOOL bTargetExists = FALSE;
-    FILETIME ftCreate = {};
-    FILETIME ftAccess = {};
-    FILETIME ftWrite = {};
-    DWORD dwCreateAttributes = FILE_ATTRIBUTE_NORMAL;
-
-    hSource = CreateFile(pszStagingPath, GENERIC_READ, FILE_SHARE_READ, NULL,
-                         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (hSource == INVALID_HANDLE_VALUE) {
-        dwError = GetLastError();
-        goto Cleanup;
-    }
-
-    dwAttributes = GetFileAttributes(pszTargetPath);
-    dwOriginalAttributes = dwAttributes;
-    bTargetExists = (dwAttributes != INVALID_FILE_ATTRIBUTES);
-
-    if (bTargetExists) {
-        HANDLE hExisting = CreateFile(pszTargetPath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                       NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-        if (hExisting != INVALID_HANDLE_VALUE) {
-            GetFileTime(hExisting, &ftCreate, &ftAccess, &ftWrite);
-            CloseHandle(hExisting);
-        }
-    }
-
-    if (bTargetExists && dwOriginalAttributes != INVALID_FILE_ATTRIBUTES && (dwOriginalAttributes & FILE_ATTRIBUTE_READONLY)) {
-        if (!SetFileAttributes(pszTargetPath, dwOriginalAttributes & ~FILE_ATTRIBUTE_READONLY)) {
-            dwError = GetLastError();
-            goto Cleanup;
-        }
-    }
-
-    if (bTargetExists && dwOriginalAttributes != INVALID_FILE_ATTRIBUTES) {
-        dwCreateAttributes = (dwOriginalAttributes & ~FILE_ATTRIBUTE_READONLY);
-    }
-
-    hDest = CreateFile(pszTargetPath, GENERIC_WRITE, 0, NULL,
-                       CREATE_ALWAYS, dwCreateAttributes, NULL);
-    if (hDest == INVALID_HANDLE_VALUE) {
-        dwError = GetLastError();
-        goto Cleanup;
-    }
-
-    pBuffer = (BYTE*)malloc(kBufferSize);
-    if (!pBuffer) {
-        dwError = ERROR_OUTOFMEMORY;
-        goto Cleanup;
-    }
-
-    bSuccess = TRUE;
-    SetLastError(ERROR_SUCCESS);
-    while (TRUE) {
-        DWORD dwReadChunk = 0;
-        BOOL bReadOk = ReadFile(hSource, pBuffer, kBufferSize, &dwReadChunk, NULL);
-        if (!bReadOk) {
-            dwError = GetLastError();
-            if (dwError == ERROR_HANDLE_EOF) {
-                dwError = ERROR_SUCCESS;
-            }
-            bSuccess = FALSE;
-            break;
-        }
-
-        if (dwReadChunk == 0) {
-            break; // EOF
-        }
-
-        DWORD dwWritten = 0;
-        if (!WriteFile(hDest, pBuffer, dwReadChunk, &dwWritten, NULL) || dwWritten != dwReadChunk) {
-            dwError = GetLastError();
-            bSuccess = FALSE;
-            break;
-        }
-    }
+    // Read the whole staged text before the target is touched.
+    HANDLE hSource = CreateFile(pszStagingPath, GENERIC_READ, FILE_SHARE_READ, NULL,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hSource == INVALID_HANDLE_VALUE) return FALSE;
+    DWORD cbData = GetFileSize(hSource, NULL);
+    DWORD cbRead = 0;
+    BYTE* pBuffer = (cbData != INVALID_FILE_SIZE) ? (BYTE*)malloc(cbData + 1) : NULL;
+    BOOL bSuccess = pBuffer && ReadFile(hSource, pBuffer, cbData, &cbRead, NULL) && cbRead == cbData;
+    if (!bSuccess) dwError = pBuffer ? GetLastError() : ERROR_OUTOFMEMORY;
+    CloseHandle(hSource);
 
     if (bSuccess) {
-        if (!FlushFileBuffers(hDest)) {
-            dwError = GetLastError();
-            bSuccess = FALSE;
+        WIN32_FILE_ATTRIBUTE_DATA original = {};
+        BOOL bTargetExists = GetFileAttributesEx(pszTargetPath, GetFileExInfoStandard, &original);
+        BOOL bReadOnly = bTargetExists && (original.dwFileAttributes & FILE_ATTRIBUTE_READONLY);
+
+        bSuccess = (!bReadOnly || SetFileAttributes(pszTargetPath, original.dwFileAttributes & ~FILE_ATTRIBUTE_READONLY)) &&
+                   WriteFileSafely(pszTargetPath, pBuffer, cbData);
+        if (!bSuccess) dwError = GetLastError();
+
+        if (bSuccess && bTargetExists) {
+            HANDLE hTarget = CreateFile(pszTargetPath, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (hTarget != INVALID_HANDLE_VALUE) {
+                SetFileTime(hTarget, &original.ftCreationTime, &original.ftLastAccessTime, &original.ftLastWriteTime);
+                CloseHandle(hTarget);
+            }
         }
+        // Also after a failure: the file must not stay writable because of us.
+        if (bReadOnly) SetFileAttributes(pszTargetPath, original.dwFileAttributes);
     }
-
-    if (bSuccess && bTargetExists && (ftCreate.dwLowDateTime || ftCreate.dwHighDateTime ||
-                                      ftAccess.dwLowDateTime || ftAccess.dwHighDateTime ||
-                                      ftWrite.dwLowDateTime || ftWrite.dwHighDateTime)) {
-        SetFileTime(hDest, &ftCreate, &ftAccess, &ftWrite);
-    }
-
-    if (bTargetExists && dwOriginalAttributes != INVALID_FILE_ATTRIBUTES) {
-        SetFileAttributes(pszTargetPath, dwOriginalAttributes);
-    }
-
-Cleanup:
-    if (pBuffer) free(pBuffer);
-    if (hSource != INVALID_HANDLE_VALUE) CloseHandle(hSource);
-    if (hDest != INVALID_HANDLE_VALUE) CloseHandle(hDest);
+    free(pBuffer);
 
     if (!bSuccess && dwError == ERROR_SUCCESS) {
         dwError = ERROR_GEN_FAILURE;
@@ -6634,6 +6563,107 @@ BOOL LoadTextFile(LPCWSTR pszFileName, BOOL bClearResumeState)
 }
 
 //============================================================================
+// WriteAndFlush - Write all bytes and force them to the disk
+//============================================================================
+static BOOL WriteAndFlush(HANDLE hFile, const void* pData, DWORD cbData)
+{
+    DWORD cbWritten = 0;
+    if (!WriteFile(hFile, pData, cbData, &cbWritten, NULL)) return FALSE;
+    if (cbWritten != cbData) {
+        SetLastError(ERROR_DISK_FULL);
+        return FALSE;
+    }
+    if (FlushFileBuffers(hFile)) return TRUE;
+    // Some network file systems cannot flush; that is no reason to refuse a save.
+    DWORD dwError = GetLastError();
+    return dwError == ERROR_INVALID_FUNCTION || dwError == ERROR_NOT_SUPPORTED;
+}
+
+//============================================================================
+// WriteFileSafely - Replace the content of a file without risking the old content
+// A complete temporary file is written next to the target and then swapped in, so
+// a full disk, a crash or an unplugged drive leaves the old or the new content.
+// Where a swap is impossible or would do harm, the file is written in place.
+// pbOpened: receives FALSE if the target could not be opened at all
+// Returns: TRUE on success; on FALSE, GetLastError() holds the reason
+//============================================================================
+static BOOL WriteFileSafely(LPCWSTR pszPath, const void* pData, DWORD cbData, BOOL* pbOpened)
+{
+    // Opening first reports a read-only, protected or locked target with the same
+    // error as a plain write would; callers offer an administrator save on it.
+    HANDLE hFile = CreateFile(pszPath, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    BOOL bExisted = (GetLastError() == ERROR_ALREADY_EXISTS);
+    if (pbOpened) *pbOpened = (hFile != INVALID_HANDLE_VALUE);
+    if (hFile == INVALID_HANDLE_VALUE) return FALSE;
+
+    // A swap would turn a symbolic link into a plain file and separate hard links.
+    // GetFileAttributes describes the link itself, the open handle its target.
+    BY_HANDLE_FILE_INFORMATION info = {};
+    DWORD dwAttributes = GetFileAttributes(pszPath);
+    BOOL bSwap = bExisted && GetFileInformationByHandle(hFile, &info) &&
+                 info.nNumberOfLinks == 1 && (info.nFileSizeLow || info.nFileSizeHigh) &&
+                 dwAttributes != INVALID_FILE_ATTRIBUTES && !(dwAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+    DWORD dwError;
+
+    if (bSwap) {
+        WCHAR szSuffix[24];
+        _snwprintf(szSuffix, 24, L".~%lx.tmp", GetTickCount());
+        std::wstring temp = std::wstring(pszPath) + szSuffix;
+        HANDLE hTemp = CreateFile(temp.c_str(), GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+        // No temporary file, for example in a folder where only this one file may
+        // be changed, means falling through to writing in place.
+        if (hTemp != INVALID_HANDLE_VALUE) {
+            CloseHandle(hFile);
+            BOOL bWritten = WriteAndFlush(hTemp, pData, cbData);
+            dwError = GetLastError();
+            CloseHandle(hTemp);
+            if (!bWritten) {
+                DeleteFile(temp.c_str());
+                SetLastError(dwError);
+                return FALSE;
+            }
+            // Not MoveFileEx, which would lose the permissions, streams, attributes
+            // and creation time of the old file.
+            if (ReplaceFile(pszPath, temp.c_str(), NULL, 0, NULL, NULL)) return TRUE;
+
+            if (GetFileAttributes(pszPath) == INVALID_FILE_ATTRIBUTES) {
+                // ReplaceFile can fail halfway, with the target already removed.
+                // The temporary file is then the only copy, so it is never deleted.
+                return MoveFileEx(temp.c_str(), pszPath, 0);
+            }
+            DeleteFile(temp.c_str());
+            hFile = CreateFile(pszPath, GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (hFile == INVALID_HANDLE_VALUE) return FALSE;
+        }
+    }
+
+    // In place: reserve the space first, so that a full disk is discovered before
+    // any old content is overwritten.
+    LARGE_INTEGER oldSize, newSize, start = {};
+    newSize.QuadPart = cbData;
+    BOOL bOk = GetFileSizeEx(hFile, &oldSize);
+    if (bOk && newSize.QuadPart > oldSize.QuadPart) {
+        bOk = SetFilePointerEx(hFile, newSize, NULL, FILE_BEGIN) && SetEndOfFile(hFile) &&
+              SetFilePointerEx(hFile, start, NULL, FILE_BEGIN);
+    }
+    if (bOk) {
+        bOk = WriteAndFlush(hFile, pData, cbData);
+        dwError = GetLastError();
+        // Also cuts the rest of a longer old text, or returns the reserved space.
+        if (SetFilePointerEx(hFile, bOk ? newSize : oldSize, NULL, FILE_BEGIN) && !SetEndOfFile(hFile) && bOk) {
+            bOk = FALSE;
+            dwError = GetLastError();
+        }
+    } else {
+        dwError = GetLastError();
+    }
+    CloseHandle(hFile);
+    if (!bOk && !bExisted) DeleteFile(pszPath);
+    SetLastError(dwError);
+    return bOk;
+}
+
+//============================================================================
 // SaveTextFileInternal - Save RichEdit control content as UTF-8 text file
 // bClearResumeState: TRUE = delete resume file (explicit save), FALSE = keep it (autosave)
 // bUpdateState: TRUE = update global state, FALSE = save only
@@ -6681,46 +6711,25 @@ BOOL SaveTextFileInternal(LPCWSTR pszFileName, BOOL bClearResumeState, DWORD* pL
         return FALSE;
     }
     
-    // Create file
-    HANDLE hFile = CreateFile(pszFileName, GENERIC_WRITE, 0, NULL,
-                             CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (hFile == INVALID_HANDLE_VALUE) {
-        DWORD dwError = GetLastError();
-        if (pFailure) {
-            *pFailure = SAVE_TEXT_FAILURE_CREATE;
-        }
-        if (pLastError) {
-            *pLastError = dwError;
-        }
-        free(pszUTF8);
-        if (bShowErrors) {
-            ShowSaveTextFailure(SAVE_TEXT_FAILURE_CREATE, dwError);
-        }
-        return FALSE;
-    }
-    
     // Write UTF-8 data (without BOM)
-    DWORD dwBytesToWrite = (DWORD)strlen(pszUTF8);
-    DWORD dwBytesWritten;
-    if (!WriteFile(hFile, pszUTF8, dwBytesToWrite, &dwBytesWritten, NULL)) {
-        DWORD dwError = GetLastError();
+    BOOL bOpened = FALSE;
+    BOOL bWritten = WriteFileSafely(pszFileName, pszUTF8, (DWORD)strlen(pszUTF8), &bOpened);
+    DWORD dwError = GetLastError();
+    free(pszUTF8);
+    if (!bWritten) {
+        SaveTextFailure failure = bOpened ? SAVE_TEXT_FAILURE_WRITE : SAVE_TEXT_FAILURE_CREATE;
         if (pFailure) {
-            *pFailure = SAVE_TEXT_FAILURE_WRITE;
+            *pFailure = failure;
         }
         if (pLastError) {
             *pLastError = dwError;
         }
-        free(pszUTF8);
-        CloseHandle(hFile);
         if (bShowErrors) {
-            ShowSaveTextFailure(SAVE_TEXT_FAILURE_WRITE, dwError);
+            ShowSaveTextFailure(failure, dwError);
         }
         return FALSE;
     }
-    
-    free(pszUTF8);
-    CloseHandle(hFile);
-    
+
     if (bUpdateState) {
         FinalizeSuccessfulSave(pszFileName, bClearResumeState);
     }
@@ -8071,15 +8080,7 @@ BOOL FlushIniCache()
         return FALSE;
     }
     
-    HANDLE hFile = CreateFile(szIniPath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (hFile == INVALID_HANDLE_VALUE) {
-        free(pszUTF8);
-        return FALSE;
-    }
-    
-    DWORD dwWritten;
-    BOOL success = WriteFile(hFile, pszUTF8, strlen(pszUTF8), &dwWritten, NULL);
-    CloseHandle(hFile);
+    BOOL success = WriteFileSafely(szIniPath, pszUTF8, (DWORD)strlen(pszUTF8));
     free(pszUTF8);
     
     if (success) {

@@ -8,8 +8,8 @@
 # The program opens no visible window and never takes focus, so it is safe to run
 # while a screen reader is in use.
 set -euo pipefail
-EXPECTED=11
-KNOWN=8
+EXPECTED=20
+KNOWN=7
 CROSS=${CROSS-x86_64-w64-mingw32-}
 cd "$(dirname "$0")"
 OUT=build/tests
