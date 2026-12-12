@@ -6,10 +6,10 @@ Use this checklist after code changes. It is meant to keep docs and behavior in 
 
 * If user-facing behavior changed, update:
 
-  * README.md
-  * Reference.md (phase entry under Features + Usage section if applicable)
+  * docs/CHANGELOG.md, in the same commit and without a commit hash
   * docs/USER\_MANUAL\_EN.md
   * docs/USER\_MANUAL\_CS.md
+  * README.md, if the change belongs among its highlights
 
 * If developer/agent behavior changed, update:
 
@@ -17,24 +17,20 @@ Use this checklist after code changes. It is meant to keep docs and behavior in 
   * docs/notes/AGENTS\_APPENDIX.md (if deeper context is needed)
   * commit message guidance if process expectations were updated
 
-* If implementing a user request (from `docs/requests/`):
-
-  * Set the `UR-NNN_*.md` status to `Done`
-  * Update the index in `docs/requests/README.md`
+* If the change finishes a bead, close it and update the evidence in `HANDOFF.md`.
+* Do not update `Reference.md` or `docs/requests/`; they are frozen history.
 
 * If INI settings/defaults changed, update:
 
   * README.md (configuration section)
-  * Reference.md (configuration section)
   * both user manuals
   * default INI documentation in CreateDefaultINI (if applicable)
 
-* If command-line options changed, update README, Reference.md + both manuals.
+* If command-line options changed, update README + both manuals.
 * If menu labels, dialogs, or shortcuts changed, update manuals and resources.
 * If a phase is completed or a new phase is planned, update:
 
   * docs/PHASES.md
-  * Reference.md (add/update phase entry under Features)
   * docs/notes/ (plan or final status doc)
 
 ## UI/Accessibility
@@ -61,4 +57,4 @@ Use this checklist after code changes. It is meant to keep docs and behavior in 
   * `FILEVERSION` and `PRODUCTVERSION` quads in `src/resource.rc`
   * `VALUE "FileVersion"` and `VALUE "ProductVersion"` in both language blocks
   * `LTEXT "RichEditor vX.Y.Z"` in both `IDD_ABOUT` dialog definitions (EN + CS)
-  * `README.md`, `Reference.md`, and both user manuals if they reference the version
+  * `README.md` and both user manuals if they reference the version

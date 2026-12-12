@@ -48,7 +48,6 @@ This is the concise, current guide for contributors and AI agents. The detailed 
   | `src/resource.rc` | `VALUE "ProductVersion"` in both language blocks |
   | `src/resource.rc` | `LTEXT "RichEditor vX.Y.Z"` in both `IDD_ABOUT` dialog definitions (English + Czech) |
   | `README.md` | Any version references |
-  | `Reference.md` | Any version references |
   | `docs/USER_MANUAL_EN.md` | If it contains version references |
   | `docs/USER_MANUAL_CS.md` | If it contains version references |
 
@@ -103,17 +102,12 @@ This is the concise, current guide for contributors and AI agents. The detailed 
 - Both `EditSubclassProc` and `OutputPaneSubclassProc` return 0 for `WM_GETOBJECT` when `g_bInMenuLoop` is true, suppressing the UIA provider during menu navigation.
 - **Any new RichEdit-based child window** must apply the same `WM_GETOBJECT` suppression in its subclass procedure.
 
-## Reference.md Maintenance (Agent Guidelines)
+## Where Behavior Is Documented
 
-- Preserve the legacy README tone and structure (see `README.md` at commit `e2567a9`); avoid reorganizing sections.
-- Only change text when it is inaccurate; otherwise move existing bullets to the correct phase.
-- Use commit history (oldest to newest) to place features and split phased evolutions.
-- Prefer minimal edits: move bullets, add small clarifying lines, avoid rewrites.
+- The two user manuals describe what the program does. Keep them in step with each other, and verify a claim against `src/main.cpp` or a test before writing it down.
+- `Reference.md` and `docs/requests/` are frozen since 2026-12-12 and kept as history. Do not update them: the same fact in many files had drifted away from the code.
 - Keep examples international and neutral; do not introduce locale-specific slang.
-- If defaults changed over time, note the change explicitly in the correct phase.
-- Do not reintroduce duplicate phase blocks after Usage.
-- Verify behavior against `src/main.cpp` before updating Reference.md.
-- **Phase numbering is a human decision.** Agents must never introduce a new `### Phase X.Y` heading in `Reference.md` without an explicit instruction from the human developer. Document new work inside the most recent accepted phase section, or as a subsection of it, until a human assigns a new phase number.
+- **Phase numbering is a human decision.** Agents must never add a phase to `docs/PHASES.md` without an explicit instruction from the human developer.
 
 ## Commit Message Guidelines
 
@@ -132,6 +126,13 @@ This is the concise, current guide for contributors and AI agents. The detailed 
 
 - Open work is in **beads** (`bd`, prefix `re`): `bd ready` lists it. A bead points to the work;
   `HANDOFF.md` holds the evidence. Its `6.x` section numbers are never renumbered.
+- When something in `HANDOFF.md` stops being true, replace it with what holds now and a short
+  note on why it changed. Git keeps the old text. Keep a disproved finding only if it saves
+  somebody from trying the same dead end again.
+- **A requested feature or behavior change** becomes a bead. Search the existing ones first with
+  `bd search`. Put the design and the decisions in `HANDOFF.md` when they need more than a few
+  sentences, set the bead to `in_progress` while working, and close it when the change is done
+  and tested.
 - `HANDOFF.md` and memory files stay in use even if `bd prime` says otherwise. Do not use
   `bd remember`, because export leaves it out.
 - Before committing, run `bd export -o .beads/issues.jsonl`. This repository is public: the
@@ -151,40 +152,26 @@ This is the concise, current guide for contributors and AI agents. The detailed 
 
 - `src/main.cpp`: all primary logic
 - `README.md`: user-facing behavior and usage
-- `Reference.md`: full phase-by-phase feature reference and usage details; update for every user-facing or architectural change
+- `docs/USER_MANUAL_EN.md`, `docs/USER_MANUAL_CS.md`: full description of behavior and settings
 - `docs/notes/AGENTS_APPENDIX.md`: historical deep dives and patterns
 - `docs/CHANGE_CHECKLIST.md`: post-change documentation checklist
 - `HANDOFF.md`: established facts, open questions and the proposed order of work
-- `docs/requests/`: user-requested features tracked as individual `UR-NNN_*.md` files
-
-## User Request Workflow
-
-When a user reports a desired feature or behaviour change that does not belong to an
-existing planned phase:
-
-1. **Check `docs/requests/`** — a `UR-NNN_*.md` file may already describe the request.
-   The `docs/requests/README.md` index lists all requests and their current status.
-2. **If the request is new**, create `docs/requests/UR-NNN_short_description.md`
-   following the format of existing files (Background, Scope, Changes with code
-   snippets, File summary, Testing notes). Set status to `Planned`.
-3. **While implementing**, set status to `In Progress`.
-4. **When done and building cleanly**, set status to `Done`.
-5. After implementation, also update `docs/requests/README.md` index and follow
-   `docs/CHANGE_CHECKLIST.md` for any other required doc updates.
+- `Reference.md`, `docs/requests/`: frozen history, not maintained
 
 ## Changelog Maintenance
 
-`docs/CHANGELOG.md` is the user-facing changelog. After any batch of commits that adds
-user-facing or architectural changes, prepend the new entries under `## Unreleased`.
+`docs/CHANGELOG.md` is the user-facing changelog. Every commit with a user-facing or
+architectural change adds its own entry at the end of `## Unreleased`.
 
 ### Structure rules
 
 - **Sections:** newest first — `## Unreleased` at the top, then versions descending.
 - **Entries within a section:** chronological, oldest-to-newest commit order.
-- **Entry format:** human-readable prose (see Writing style below), with commit hashes
-  appended in parentheses for traceability, e.g. `(\`abc1234\`)`.
+- **Entry format:** human-readable prose (see Writing style below), without commit hashes.
+  An entry belongs to the commit that makes the change, and a commit cannot contain its own
+  hash. `git blame` finds the commit. Older entries keep their hashes.
 - **Grouping:** tightly related commits (e.g. a feature + its follow-up fixes) should be
-  consolidated into a single entry. List all relevant hashes together.
+  consolidated into a single entry: extend the existing one while it is unreleased.
 - **Version header format:** `## vX.Y.Z (YYYY-MM-DD)` where the date is the date of the
   first commit that belongs to that version.
 - **Unreleased header:** `## Unreleased` with no date.
@@ -219,14 +206,14 @@ Example of a good entry:
 ```
 - The Open dialog now offers an "All Supported Types" filter that combines every
   registered file extension into a single entry, making it easier to browse
-  mixed-content folders. The Save As dialog is unaffected. (`6e50787`)
+  mixed-content folders. The Save As dialog is unaffected.
 ```
 
 Example of a bad entry (too technical):
 
 ```
 - Add BuildCombinedFilterString() helper; populate nFilterIndex for OFN struct
-  in FileOpen() using aggregated extension list from g_Templates[]. (`6e50787`)
+  in FileOpen() using aggregated extension list from g_Templates[].
 ```
 
 ### How version boundaries are identified
@@ -284,15 +271,12 @@ When in doubt, include the entry — it is easier to prune later than to reconst
 
 ### Adding entries for new work
 
-1. Run `git log <last-recorded-hash>..HEAD` (without `--oneline`) to get full commit
-   messages (subject + body). The body often contains intent, user-visible impact, and
-   context that the subject alone omits — use all of it when writing entries.
-2. Filter using the keep/drop rules above.
-3. Rewrite each kept commit into human-readable prose following the Writing style rules,
-   drawing on the full commit message for context.
-4. Consolidate tightly related commits into single entries where appropriate.
-5. Prepend the new entries (oldest-to-newest) under `## Unreleased` in
-   `docs/CHANGELOG.md`.
+1. Decide with the keep/drop rules above whether the change needs an entry.
+2. Write it following the Writing style rules, in the same commit as the change.
+3. Extend an existing unreleased entry if the change belongs to it; otherwise add the new
+   entry at the end of `## Unreleased`.
+4. Before a release, compare the section with `git log` since the last version, so that
+   nothing is missing.
 
 ## Quick Build
 

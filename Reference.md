@@ -1,8 +1,8 @@
 |# RichEditor
 
-A lightweight, accessible Win32 text editor built around the RichEdit control (default MSFTEDIT.DLL) with optional library overrides. This reference keeps the original phase narrative and stays in sync with current behavior; the user manuals focus on end‑user workflows.
+**This file is history and is no longer maintained (frozen 2026-12-12).** It may differ from what the program does now. Current behavior is described in the user manuals, `docs/USER_MANUAL_EN.md` and `docs/USER_MANUAL_CS.md`, and changes in `docs/CHANGELOG.md`.
 
-Last updated: 2026‑02‑19.
+A lightweight, accessible Win32 text editor built around the RichEdit control (default MSFTEDIT.DLL) with optional library overrides. This reference keeps the original phase narrative.
 
 ## Features
 

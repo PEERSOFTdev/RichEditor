@@ -1,7 +1,10 @@
 # User-Requested Features
 
-This directory tracks features requested by users outside the main phase roadmap.
-Each file is one request. Agents pick up the plan, implement it, and mark it done.
+**This directory is history (frozen 2026-12-12).** New requests are tracked in beads; see
+"Open Work and Evidence" in `AGENTS.md`.
+
+It tracked features requested by users outside the main phase roadmap. Each file is one
+request.
 
 ## Naming
 

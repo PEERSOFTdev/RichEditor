@@ -2,8 +2,8 @@
 
 What is known, what proves it, what is open and what comes next. Open work is in
 beads (`bd ready`); this file holds the evidence. Section numbers `6.x` are
-permanent and are never renumbered. When a paragraph stops being true, add below
-it what no longer holds and why, instead of deleting it.
+permanent and are never renumbered. When something stops being true, it is replaced
+with what holds now and a short note on why; Git keeps the old text.
 
 ## 1. Goal
 
@@ -66,25 +66,24 @@ type one character, autosave:
 
 No message appears in any of these cases.
 
-A UTF-8 byte order mark is kept as the first character of the text, although
-`Reference.md` says it is stripped. Only the INI loaders strip it.
+A UTF-8 byte order mark is kept as the first character of the text. Only the INI
+loaders strip it.
 
-Decided by the owner (2026-12-12): saving keeps the encoding the file was opened
-with. The editor therefore has to open such files correctly, which it cannot do
-today. New files stay UTF-8.
+Decided by the owner (2026-12-12):
+
+- Only UTF-8, UTF-16 and the Windows code page of the computer (1250 on Czech, 1252
+  on Western European systems) are supported, as in the old Notepad. No other
+  encoding is assumed or offered, so no command for choosing one is planned.
+- Saving keeps the encoding the file was opened with. New files are UTF-8.
 
 Consequences for the fix:
 
-- UTF-16 with a byte order mark and valid UTF-8 can be recognised reliably. Text
-  in an older 8-bit encoding cannot: Windows-1250, ISO 8859-2 and code page 852
-  can all be valid readings of the same bytes. The proposed default is the system
-  code page (see section 4), announced when the file opens.
+- UTF-16 with a byte order mark and valid UTF-8 can be recognised reliably.
+  Everything else is read in the Windows code page (see section 4), and the
+  encoding is announced when the file opens.
 - Text typed later may not exist in the file's encoding, for example an emoji in
   Windows-1250. Saving must then ask, and autosave must not write.
 - Autosave must never write a file that did not decode cleanly.
-
-Open: whether the user needs a command to reopen a file in another encoding or to
-save in a chosen one.
 
 ### 6.2 Crash-safe saving (`re-emo`, closed)
 
