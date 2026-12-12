@@ -724,6 +724,7 @@ static void RefreshBookmarkLineIndices();
 LPWSTR UTF8ToUTF16(LPCSTR pszUTF8);
 LPSTR UTF16ToUTF8(LPCWSTR pszUTF16);
 static BOOL WriteFileSafely(LPCWSTR pszPath, const void* pData, DWORD cbData, BOOL* pbOpened = NULL);
+static void SetDocumentPath(LPCWSTR pszPath);
 BOOL LoadTextFile(LPCWSTR pszFileName, BOOL bClearResumeState = TRUE);
 BOOL SaveTextFile(LPCWSTR pszFileName, BOOL bClearResumeState = TRUE);
 BOOL SaveTextFileInternal(LPCWSTR pszFileName, BOOL bClearResumeState, DWORD* pLastError, SaveTextFailure* pFailure, BOOL bUpdateState, BOOL bShowErrors);
@@ -1120,10 +1121,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE /* hPrevInstance */,
 
                 if (LoadTextFile(szResumeFile, FALSE)) {
                     if (szOriginalPath[0] != L'\0') {
-                        wcscpy(g_szFileName, szOriginalPath);
-                        const WCHAR* pszFileTitle = wcsrchr(szOriginalPath, L'\\');
-                        if (pszFileTitle) wcscpy(g_szFileTitle, pszFileTitle + 1);
-                        else             wcscpy(g_szFileTitle, szOriginalPath);
+                        SetDocumentPath(szOriginalPath);
                     } else {
                         g_szFileName[0] = L'\0';
                         g_szFileTitle[0] = L'\0';
@@ -1656,8 +1654,9 @@ void ExtractFileExtension(LPCWSTR pszFilePath, LPWSTR pszExt, DWORD dwExtSize)
     
     pszExt[0] = L'\0';  // Default: no extension
     
-    // Use shlwapi.dll function to find extension
-    LPCWSTR pszExtWithDot = PathFindExtensionW(pszFilePath);
+    // Use shlwapi.dll function to find extension. Only in the file name, because
+    // the function is limited to MAX_PATH characters.
+    LPCWSTR pszExtWithDot = PathFindExtensionW(PathFindFileNameW(pszFilePath));
     
     // PathFindExtensionW returns pointer to dot (or empty string if no extension)
     if (pszExtWithDot && pszExtWithDot[0] == L'.') {
@@ -5088,14 +5087,13 @@ BOOL DeleteResumeFile(const WCHAR* pszResumeFile)
 BOOL WriteResumeFileContent(LPCWSTR pszResumeFile)
 {
     // Save current document state (SaveTextFile() modifies these globals)
-    WCHAR szSavedFileName[MAX_PATH];
+    std::wstring savedFileName = g_szFileName;  // may be longer than MAX_PATH
     WCHAR szSavedFileTitle[MAX_PATH];
     BOOL bSavedModified = g_bModified;
     BOOL bSavedIsResumed = g_bIsResumedFile;
     WCHAR szSavedResumeFilePath[EXTENDED_PATH_MAX];
     WCHAR szSavedOriginalFilePath[EXTENDED_PATH_MAX];
     
-    wcscpy(szSavedFileName, g_szFileName);
     wcscpy(szSavedFileTitle, g_szFileTitle);
     wcscpy(szSavedResumeFilePath, g_szResumeFilePath);
     wcscpy(szSavedOriginalFilePath, g_szOriginalFilePath);
@@ -5110,7 +5108,7 @@ BOOL WriteResumeFileContent(LPCWSTR pszResumeFile)
     g_uEncoding = uSavedEncoding;
 
     // Restore document state (we're saving to resume file, not actually saving the document)
-    wcscpy(g_szFileName, szSavedFileName);
+    wcscpy(g_szFileName, savedFileName.c_str());
     wcscpy(g_szFileTitle, szSavedFileTitle);
     g_bModified = bSavedModified;
     g_bIsResumedFile = bSavedIsResumed;
@@ -6733,6 +6731,15 @@ static void SetDocumentEncoding(UINT uEncoding, BOOL bTextIncomplete)
 }
 
 //============================================================================
+// SetDocumentPath - Remember the path of the document and its name for the title
+//============================================================================
+static void SetDocumentPath(LPCWSTR pszPath)
+{
+    wcsncpy_s(g_szFileName, EXTENDED_PATH_MAX, pszPath, _TRUNCATE);
+    wcsncpy_s(g_szFileTitle, MAX_PATH, PathFindFileNameW(pszPath), _TRUNCATE);
+}
+
+//============================================================================
 // LoadTextFile - Load a text file into the RichEdit control
 // bClearResumeState: TRUE = delete resume file (explicit open), FALSE = keep it
 //============================================================================
@@ -6802,16 +6809,8 @@ BOOL LoadTextFile(LPCWSTR pszFileName, BOOL bClearResumeState)
     SetDocumentEncoding(uEncoding, bTextIncomplete);
 
     // Update state
-    wcscpy_s(g_szFileName, MAX_PATH, pszFileName);
-    
-    // Extract filename from path
-    LPCWSTR pszFileNameOnly = wcsrchr(pszFileName, L'\\');
-    if (pszFileNameOnly) {
-        wcscpy_s(g_szFileTitle, MAX_PATH, pszFileNameOnly + 1);
-    } else {
-        wcscpy_s(g_szFileTitle, MAX_PATH, pszFileName);
-    }
-    
+    SetDocumentPath(pszFileName);
+
     g_bModified = FALSE;
     
     // Update file extension for template filtering
@@ -7034,16 +7033,8 @@ BOOL SaveTextFileInternal(LPCWSTR pszFileName, BOOL bClearResumeState, DWORD* pL
 void FinalizeSuccessfulSave(LPCWSTR pszFileName, BOOL bClearResumeState)
 {
     // Update state
-    wcscpy_s(g_szFileName, MAX_PATH, pszFileName);
-    
-    // Extract filename from path
-    LPCWSTR pszFileNameOnly = wcsrchr(pszFileName, L'\\');
-    if (pszFileNameOnly) {
-        wcscpy_s(g_szFileTitle, MAX_PATH, pszFileNameOnly + 1);
-    } else {
-        wcscpy_s(g_szFileTitle, MAX_PATH, pszFileName);
-    }
-    
+    SetDocumentPath(pszFileName);
+
     // Update file extension for template filtering
     UpdateFileExtension(pszFileName);
     
@@ -7777,20 +7768,28 @@ void LoadStringResource(UINT uID, LPWSTR lpBuffer, int cchBufferMax)
 
 //============================================================================
 // FormatResWithPath - Load a resource string and replace {PATH} placeholder
+// A path that does not fit loses its beginning, because the file name and the
+// rest of the message matter more. cchOut must be over 512, the template size.
 //============================================================================
-static void FormatResWithPath(UINT uID, LPCWSTR pszPath, LPWSTR pszOut, size_t /*cchOut*/)
+static void FormatResWithPath(UINT uID, LPCWSTR pszPath, LPWSTR pszOut, size_t cchOut)
 {
     WCHAR szTemplate[512];
     LoadStringResource(uID, szTemplate, 512);
     WCHAR* p = wcsstr(szTemplate, L"{PATH}");
     if (p) {
-        size_t prefixLen = p - szTemplate;
-        wcsncpy(pszOut, szTemplate, prefixLen);
-        pszOut[prefixLen] = L'\0';
-        wcscat(pszOut, pszPath);
-        wcscat(pszOut, p + 6);  // Skip "{PATH}"
+        *p = L'\0';
+        p += 6;  // Skip "{PATH}"
+        size_t cchPath = wcslen(pszPath);
+        size_t cchFree = cchOut - wcslen(szTemplate) - wcslen(p) - 1;
+        LPCWSTR pszEllipsis = L"";
+        if (cchPath > cchFree) {
+            pszEllipsis = L"...";
+            pszPath += cchPath - (cchFree - 3);
+        }
+        _snwprintf(pszOut, cchOut, L"%s%s%s%s", szTemplate, pszEllipsis, pszPath, p);
+        pszOut[cchOut - 1] = L'\0';
     } else {
-        wcscpy(pszOut, szTemplate);
+        wcsncpy_s(pszOut, cchOut, szTemplate, _TRUNCATE);
     }
 }
 

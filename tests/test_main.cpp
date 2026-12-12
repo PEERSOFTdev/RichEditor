@@ -710,22 +710,72 @@ static void TestAdministratorSave()
     DeleteFileW(staged.c_str());
 }
 
+// Everything that handles the path of a document, from opening to recovery
+static void CheckDocumentPath(const std::wstring& path)
+{
+    WriteTestFile(path, "text");
+    Check(LoadTextFile(path.c_str()), "could not open the file");
+    Check(path == g_szFileName, "the editor lost the path of the open file");
+    Check(wcscmp(g_szFileTitle, L"document.md") == 0, "wrong file name in the title");
+    Check(wcscmp(g_szCurrentFileExtension, L"md") == 0, "the file type was not recognised");
+    TypeAtEnd(L"!");
+    DoAutosave();
+    CheckBytes(ReadTestFile(path), "text!", "file after autosave");
+    Check(SaveTextFile(path.c_str()) && path == g_szFileName, "saving lost the path of the open file");
+
+    // Recovery: the path has to survive writing the recovery file and the settings
+    wcscpy(g_szCustomTempDir, g_testDir.c_str());
+    TypeAtEnd(L"?");
+    Check(SaveToResumeFile(), "could not write the recovery file");
+    Check(path == g_szFileName && wcscmp(g_szFileTitle, L"document.md") == 0,
+          "writing the recovery file lost the path");
+    std::vector<WCHAR> resumeFile(EXTENDED_PATH_MAX), original(EXTENDED_PATH_MAX);
+    Check(ReadResumeFromINI(&resumeFile[0], EXTENDED_PATH_MAX, &original[0], EXTENDED_PATH_MAX) &&
+          path == &original[0], "the path was not stored for recovery");
+
+    // Saving a recovered document asks first, and the question names the path
+    g_bIsResumedFile = TRUE;
+    wcscpy(g_szOriginalFilePath, path.c_str());
+    g_testAnswer = IDYES;
+    Check(FileSave(), "could not save the recovered document");
+    CheckBytes(ReadTestFile(path), "text!?", "recovered file after save");
+    Check(g_testLastMessage.size() < 768 && g_testLastMessage.find(L"document.md") != std::wstring::npos,
+          "the question does not name the file");
+    Check(!g_testLastMessage.empty() && g_testLastMessage[g_testLastMessage.size() - 1] == L'?',
+          "the end of the question is missing");
+
+    WCHAR iniPath[EXTENDED_PATH_MAX];
+    GetINIFilePath(iniPath, EXTENDED_PATH_MAX);
+    DeleteFileW(iniPath);
+    g_IniCache.data.clear();
+    g_IniCache.dirty = FALSE;
+    g_szCustomTempDir[0] = L'\0';
+    DeleteFileW(path.c_str());
+}
+
 static void TestLongPathIsKept()
 {
-    // The \\?\ prefix is what lets a path over 259 characters be opened at all
-    // without a long path opt-in, which the manifest does not declare.
+    // Longer than the buffers of the messages that contain a path, too
     std::wstring dir = L"\\\\?\\" + g_testDir;
     std::vector<std::wstring> created;
-    while (dir.size() < 300) {
-        dir += L"\\" + std::wstring(50, L'd');
+    while (dir.size() < 1000) {
+        dir += L"\\" + std::wstring(100, L'd');
         Check(CreateDirectoryW(dir.c_str(), NULL) != 0, "test setup: could not create a directory");
         created.push_back(dir);
     }
-    std::wstring path = WriteTestFile(dir + L"\\document.txt", "text");
-    if (LoadTextFile(path.c_str())) {
-        Check(path == g_szFileName, "the editor lost the path of the open file");
+    CheckDocumentPath(dir + L"\\document.md");
+
+    // Without the prefix, Windows accepts such a path only if our manifest declares
+    // support and the computer has long paths enabled.
+    DWORD enabled = 0, size = sizeof(enabled);
+    RegGetValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+                 L"LongPathsEnabled", RRF_RT_REG_DWORD, NULL, &enabled, &size);
+    if (enabled) {
+        CheckDocumentPath(dir.substr(4) + L"\\document.md");
+    } else {
+        printf("note: long paths are off in Windows, so only the prefixed form was tested\n");
     }
-    DeleteFileW(path.c_str());
+
     while (!created.empty()) {
         RemoveDirectoryW(created.back().c_str());
         created.pop_back();
@@ -774,7 +824,7 @@ static const TestCase kTests[] = {
     { "read-only file is refused with access denied",    TestReadOnlyFileRefused,      NULL },
     { "failed settings save keeps the settings file",    TestFailedSettingsSaveKeepsSettings, NULL },
     { "administrator save keeps the file when it fails", TestAdministratorSave,        NULL },
-    { "path over 259 characters is kept",                TestLongPathIsKept,           "re-yys" },
+    { "path over 259 characters is kept",                TestLongPathIsKept,           NULL },
 };
 
 static void ResetEditor()

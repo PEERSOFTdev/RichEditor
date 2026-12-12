@@ -9,7 +9,7 @@
 # while a screen reader is in use.
 set -euo pipefail
 EXPECTED=30
-KNOWN=1
+KNOWN=0
 CROSS=${CROSS-x86_64-w64-mingw32-}
 cd "$(dirname "$0")"
 OUT=build/tests

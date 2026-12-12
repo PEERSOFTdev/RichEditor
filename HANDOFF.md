@@ -122,17 +122,26 @@ most common one. Windows CRLF wins a tie.
 - The recovery file has the line endings of the original, so nothing is stored in
   the INI. An original with no line break at all counts as CRLF.
 
-### 6.4 Long paths (`re-yys`)
+### 6.4 Long paths (`re-yys`, closed)
 
-Opening a path over 259 characters, with the `\\?\` prefix, leaves the editor
-with an empty file name, because the copy is limited to `MAX_PATH` although the
-buffer is larger. Without the prefix such a path probably does not open at all,
-because the manifest has no long path opt-in; not tested. In an MSVC build the
-runtime ends the whole program instead, confirmed with the tests on 2026-12-12.
+A document path may now be as long as Windows allows. `SetDocumentPath` is the one
+place that stores it. The test goes through opening, autosave, saving, the recovery
+file and saving a recovered document with a path of about 1,000 characters.
 
-From reading the code: the function that writes the recovery file (called by
-`SaveToResumeFile`) copies `g_szFileName` with no limit into a `MAX_PATH` buffer.
-Fixing the first bug alone would expose this one.
+Until 2026-12-12 the path was copied with a `MAX_PATH` limit: a MinGW build forgot the
+file name and an MSVC build ended. Behind that, writing the recovery file and the
+question before saving a recovered document copied the path into short buffers
+without any limit, and the extended test crashed the old code.
+
+Without the `\\?\` prefix, Windows opens such a path only if the manifest declares
+`longPathAware` and the computer has `LongPathsEnabled` set. Measured on the owner's
+Windows 11, where it is set: refused with error 3 without the declaration, opened with
+it. The manifest declares it now (`re-ifd`). Where the setting is off, only the
+prefixed form works, and the test prints a note that it skipped the other one.
+
+Open: long paths of the program folder itself, of addons and of the recovery
+folder are still limited to `MAX_PATH`. The administrator save of a long path is not
+tested.
 
 ### 6.5 Continuous integration (`re-vhd`)
 
@@ -140,9 +149,8 @@ Fixing the first bug alone would expose this one.
 tests. The tests need Windows, so they belong in a job on a Windows runner.
 
 Tried by hand on 2026-12-12 with Visual Studio 2022 Build Tools and the release
-options of `build_msvc.bat`: the program and the tests build, and every test passes up
-to the long path one, which ends the program (6.4). The tests additionally need
-`advapi32.lib`. The compiler reports warnings on 29 lines of older code (`re-yf9`).
+options of `build_msvc.bat`: the program and the tests build, and all 30 tests pass.
+The tests additionally need `advapi32.lib`. The compiler reports warnings on 29 lines of older code (`re-yf9`).
 
 ### 6.6 Release (`re-17h`)
 

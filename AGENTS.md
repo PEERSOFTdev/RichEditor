@@ -23,6 +23,8 @@ This is the concise, current guide for contributors and AI agents. The detailed 
   path that replaces the document must set. File text must go through `UnifyLineEndings` before
   the edit control sees it, because the control swallows CR CR LF.
 - **UNC paths:** avoid Win32 INI APIs (no `GetPrivateProfileString`).
+- **Long paths:** a document path can be up to `EXTENDED_PATH_MAX`, so never copy it into a
+  `MAX_PATH` buffer. Store it only through `SetDocumentPath`.
 - **Small binary size:** prefer refactors over new code; report old/new sizes for feature changes.
 - **User examples are strictly confidential:** any file path, folder name, username, or other
   identifying detail supplied by the developer in a conversation must never appear in commit
@@ -92,7 +94,7 @@ This is the concise, current guide for contributors and AI agents. The detailed 
 
 ## DPI Awareness and Visual Styles
 
-- DPI awareness is declared via `src/RichEditor.manifest`, embedded as resource `1 24` in `src/resource.rc`. The manifest also enables Common Controls v6 visual styles and the UTF-8 active code page. Do not remove or modify it without understanding that it controls all three features.
+- DPI awareness is declared via `src/RichEditor.manifest`, embedded as resource `1 24` in `src/resource.rc`. The manifest also enables Common Controls v6 visual styles, the UTF-8 active code page and paths over 259 characters. Do not remove or modify it without understanding that it controls all four features.
 - The app is Per-Monitor V2 DPI-aware (Win10 1703+) with fallback to Per-Monitor V1 (Win8.1+) and system-DPI-aware (Win7/Vista).
 - `g_nDpi` holds the current effective DPI. It is initialized in `WM_CREATE` and updated in `WM_DPICHANGED`.
 - **Never hardcode pixel constants.** Use `ScaleDpi(value, g_nDpi)` for any pixel measurement that must adapt to DPI (status bar widths, padding, minimum sizes, etc.).

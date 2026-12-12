@@ -20,6 +20,7 @@ Within each version, entries are in chronological (oldest-to-newest) order.
 - Fixed the invisible byte order mark at the start of some UTF-8 files becoming part of the text.
 - Files now keep their line endings. Previously every file was saved with Windows line endings, which could break Unix scripts, for example. Lines you add get the same line endings as the rest of the file, a file that mixes several kinds is saved with the most common one, and the status bar shows `LF` or `CR` when a file does not have Windows line endings.
 - Fixed two lines being joined into one when a file contained a doubled carriage return, which some faulty file transfers leave behind.
+- Fixed files with a very long path (over 259 characters): after opening one, RichEditor either forgot which file was open or closed without a message, depending on the build. Such files also open without the special `\\?\` prefix now, if long paths are enabled in Windows.
 - Fixed hidden files being impossible to save without administrator permissions, and a failed save of a new file leaving an empty file behind.
 
 ---

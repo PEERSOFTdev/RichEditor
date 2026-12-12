@@ -109,7 +109,7 @@ $(TARGET): $(OBJ)
 main.o: $(SRC) src/resource.h
 	$(CXX) $(CFLAGS) -c $(SRC) -o main.o
 
-resource.o: $(RC) src/resource.h
+resource.o: $(RC) src/resource.h src/RichEditor.manifest
 	$(WINDRES) $(RC) -o resource.o
 
 clean:

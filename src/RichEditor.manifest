@@ -20,6 +20,9 @@
       <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2,PerMonitor</dpiAwareness>
       <!-- Legacy fallback: system DPI aware + per-monitor hint (Win7/Vista) -->
       <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <!-- Paths over 259 characters without the \\?\ prefix (Win10 1607+, only where
+           the LongPathsEnabled setting of Windows is on) -->
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
       <!-- UTF-8 as process code page (Win10 1903+); no-op on older -->
       <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
     </asmv3:windowsSettings>
