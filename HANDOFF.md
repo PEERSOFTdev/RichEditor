@@ -12,13 +12,13 @@ principles in `PHILOSOPHY.md` stay as they are.
 
 ## 2. Order of work (2026-12-12)
 
-The owner agreed to items 1 and 2; the rest is a proposal.
+File safety (6.1 to 6.4) and the "All Templates" submenu (6.7) are done. The owner
+agreed to item 1; the rest is a proposal.
 
-1. File safety: sections 6.1 to 6.4.
-2. The "All templates" submenu: section 6.7. The owner meets this in daily use.
-3. MSVC build and tests on every push: section 6.5.
-4. A release: section 6.6.
-5. Found text and its context in the Find dialog, bead `re-5mv`.
+1. File type definitions: section 6.7. The owner needs them in daily use.
+2. MSVC build and tests on every push: section 6.5.
+3. A release: section 6.6.
+4. Found text and its context in the Find dialog, bead `re-5mv`.
 
 The wrap ruler (bead `re-ai7`) stays planned, with no hurry.
 
@@ -162,20 +162,26 @@ startup crash. Whether the published MSVC download crashes has not been tested.
 The owner edits SQL files that contain Markdown text and cannot use the Markdown
 templates there. Established from the code:
 
-- A template belongs to one file extension, and both template menus hide the rest.
-- `InsertTemplate` returns silently when the extension does not match, so the
-  shortcut of a Markdown template does nothing in an SQL file and nothing says so.
+- A template belongs to one file extension or to all files.
 - The filters in the Open and Save dialogs are derived from the installed
   templates, plus text files and all files. That is why there are so few, and why
   a type without a template cannot have a filter.
 
-Decided by the owner (2026-12-12): first an "All templates" submenu as the last
-item of the template menu, so that the templates for the current file type keep
-priority (bead `re-wkh`). `InsertTemplate` has to accept these templates too, or
-choosing one would do nothing.
+Decided by the owner (2026-12-12):
 
-A later proposal, not yet approved, is to let file types be defined in the INI
-file (`re-8qe`), for example:
+- "All Templates" is the last item of the template menu and of the picker, so that
+  the templates of the current file type keep priority (`re-wkh`, done).
+- It is a bonus for exceptions. Shortcuts of other file types stay without effect,
+  like unassigned keys; otherwise file types would lose their meaning.
+- The habit, such as Markdown in every SQL file, belongs in file type definitions,
+  which also make the shortcuts work. They come next (`re-8qe`). The owner wants to
+  see the INI section on the SQL example before any code is written.
+
+The items of "All Templates" have their own command range
+(`ID_TOOLS_ALL_TEMPLATES_BASE`), and only that range may cross the file type. Not
+tested: how the menus are spoken.
+
+A first sketch of a definition, not yet approved:
 
 ```ini
 [FileType1]

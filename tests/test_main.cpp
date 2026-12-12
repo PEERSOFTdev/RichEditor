@@ -56,6 +56,32 @@ static HWND TestSetActiveWindow(HWND) { return NULL; }
 static BOOL TestSetForegroundWindow(HWND) { return FALSE; }
 static BOOL TestPlaySound(LPCWSTR, HMODULE, DWORD) { return FALSE; }
 
+// The text of a menu on one line: "item|-|(grayed)|submenu>[item]"
+static std::wstring MenuText(HMENU hMenu)
+{
+    std::wstring out;
+    for (int i = 0; i < GetMenuItemCount(hMenu); i++) {
+        if (i) out += L"|";
+        WCHAR text[400] = L"";
+        GetMenuStringW(hMenu, i, text, 400, MF_BYPOSITION);
+        UINT state = GetMenuState(hMenu, i, MF_BYPOSITION);
+        HMENU hSub = GetSubMenu(hMenu, i);
+        if (hSub) out += std::wstring(text) + L">[" + MenuText(hSub) + L"]";
+        else if (state & MF_SEPARATOR) out += L"-";
+        else if (state & MF_GRAYED) out += std::wstring(L"(") + text + L")";
+        else out += text;
+    }
+    return out;
+}
+
+static std::wstring g_testPopupMenu;  // the last popup menu, which is never shown
+
+static BOOL TestTrackPopupMenu(HMENU hMenu, UINT, int, int, int, HWND, const RECT*)
+{
+    g_testPopupMenu = MenuText(hMenu);
+    return FALSE;
+}
+
 static BOOL TestShellExecuteEx(SHELLEXECUTEINFOW*)
 {
     SetLastError(ERROR_CANCELLED);  // as if the UAC prompt was declined
@@ -129,6 +155,7 @@ static BOOL TestReplaceFile(LPCWSTR target, LPCWSTR replacement, LPCWSTR backup,
 #undef ShellExecuteEx
 #undef ReplaceFile
 #define ReplaceFile TestReplaceFile
+#define TrackPopupMenu TestTrackPopupMenu
 #define MessageBox TestMessageBox
 #define DialogBoxParam TestDialogBoxParam
 #define DialogBox(inst, tmpl, parent, proc) TestDialogBoxParam(inst, tmpl, parent, proc, 0)
@@ -782,6 +809,134 @@ static void TestLongPathIsKept()
     }
 }
 
+static std::wstring Resource(UINT id)
+{
+    WCHAR text[256];
+    LoadStringResource(id, text, 256);
+    return text;
+}
+
+static void AddTemplate(LPCWSTR name, LPCWSTR category, LPCWSTR extension)
+{
+    TemplateInfo& t = g_Templates[g_nTemplateCount++];
+    memset(&t, 0, sizeof(t));
+    wcscpy(t.szName, name);
+    wcscpy(t.szLocalizedName, name);
+    wcscpy(t.szCategory, category);
+    wcscpy(t.szFileExtension, extension);
+    _snwprintf(t.szTemplate, 32, L"<%s>", name);
+}
+
+enum { TEMPLATE_HEADING, TEMPLATE_TABLE, TEMPLATE_LIST, TEMPLATE_SELECT, TEMPLATE_DATE, TEMPLATE_PARAGRAPH };
+
+static void AddTestTemplates()
+{
+    g_nTemplateCount = 0;
+    g_bShowMenuDescriptions = FALSE;
+    AddTemplate(L"Heading", L"Structure", L"md");
+    AddTemplate(L"Table", L"Structure", L"md");
+    AddTemplate(L"List", L"", L"md");
+    AddTemplate(L"Select", L"Queries", L"sql");
+    AddTemplate(L"Date", L"", L"");             // for every file type
+    AddTemplate(L"Paragraph", L"Structure", L"MD");
+}
+
+static std::wstring AllTemplatesText()
+{
+    return Resource(IDS_MENU_ALL_TEMPLATES) + L">[" +
+           Resource(IDS_MARKDOWN_DOCUMENT) + L">[(Structure)|Heading|Table|Paragraph|-|List]|" +
+           L".sql>[(Queries)|Select]|-|Date]";
+}
+
+static void CheckMenu(const std::wstring& actual, const std::wstring& expected, const std::string& what)
+{
+    char* a = UTF16ToUTF8(actual.c_str());
+    char* e = UTF16ToUTF8(expected.c_str());
+    Check(actual == expected, what + ": expected \"" + e + "\", got \"" + a + "\"");
+    free(a);
+    free(e);
+}
+
+static void TestTemplateMenu()
+{
+    // A real menu bar needs a top-level window. It is never shown, so it cannot
+    // take focus.
+    HWND hwnd = CreateWindowExW(0, L"STATIC", L"", WS_OVERLAPPED, 0, 0, 0, 0, NULL,
+                                LoadMenuW(GetModuleHandle(NULL), MAKEINTRESOURCEW(IDR_MENU_MAIN)), NULL, NULL);
+    AddTestTemplates();
+    wcscpy(g_szCurrentFileExtension, L"md");
+    BuildTemplateMenu(hwnd);
+    CheckMenu(MenuText(g_hTemplateMenu),
+              L"Structure>[Heading|Table|Paragraph]|-|List|Date|-|" + AllTemplatesText(), "Markdown file");
+    wcscpy(g_szCurrentFileExtension, L"sql");
+    BuildTemplateMenu(hwnd);
+    CheckMenu(MenuText(g_hTemplateMenu),
+              L"Queries>[Select]|-|Date|-|" + AllTemplatesText(), "SQL file");
+
+    // A file type without any template of its own
+    g_Templates[TEMPLATE_DATE].szFileExtension[0] = L'x';
+    wcscpy(g_szCurrentFileExtension, L"c");
+    BuildTemplateMenu(hwnd);
+    std::wstring text = MenuText(g_hTemplateMenu);
+    Check(text.find(L"(" + Resource(IDS_NO_TEMPLATES_FOR_FILETYPE) + L")|-|" + Resource(IDS_MENU_ALL_TEMPLATES)) == 0,
+          "a file type without templates does not offer the others");
+
+    g_nTemplateCount = 0;
+    BuildTemplateMenu(hwnd);
+    CheckMenu(MenuText(g_hTemplateMenu), L"(" + Resource(IDS_NO_TEMPLATES) + L")", "no templates at all");
+    DestroyWindow(hwnd);
+    g_hTemplateMenu = NULL;
+}
+
+static void TestQuickTemplateList()
+{
+    AddTestTemplates();
+    wcscpy(g_szCurrentFileExtension, L"sql");
+    ShowTemplatePickerMenu(g_hWndMain);
+    CheckMenu(g_testPopupMenu, L"(Queries)|Select|-|Date|-|" + AllTemplatesText(), "SQL file");
+
+    g_Templates[TEMPLATE_DATE].szFileExtension[0] = L'x';
+    wcscpy(g_szCurrentFileExtension, L"c");
+    g_testPopupMenu.clear();
+    ShowTemplatePickerMenu(g_hWndMain);
+    Check(g_testDialogCount == 0 && g_testPopupMenu.find(Resource(IDS_MENU_ALL_TEMPLATES)) != std::wstring::npos,
+          "a file type without templates does not offer the others");
+    g_nTemplateCount = 0;
+}
+
+static void TestTemplateFileTypeBoundary()
+{
+    AddTestTemplates();
+    wcscpy(g_szCurrentFileExtension, L"sql");
+    // The command of a shortcut and of the ordinary menu
+    WndProc(g_hWndMain, WM_COMMAND, ID_TOOLS_TEMPLATE_BASE + TEMPLATE_TABLE, 0);
+    Check(EditorText().empty(), "a Markdown shortcut worked in an SQL file");
+    WndProc(g_hWndMain, WM_COMMAND, ID_TOOLS_TEMPLATE_BASE + TEMPLATE_SELECT, 0);
+    Check(EditorText() == L"<Select>", "an SQL shortcut did not work in an SQL file");
+    // The command of the All templates submenu
+    WndProc(g_hWndMain, WM_COMMAND, ID_TOOLS_ALL_TEMPLATES_BASE + TEMPLATE_TABLE, 0);
+    Check(EditorText() == L"<Select><Table>", "the All templates submenu did not insert a Markdown template");
+    Check(wcscmp(g_szCurrentFileExtension, L"sql") == 0, "inserting changed the file type");
+    SetReadOnly(TRUE);
+    WndProc(g_hWndMain, WM_COMMAND, ID_TOOLS_ALL_TEMPLATES_BASE + TEMPLATE_TABLE, 0);
+    Check(EditorText() == L"<Select><Table>", "a template was inserted in read-only mode");
+    g_nTemplateCount = 0;
+}
+
+static void TestManyTemplateCategories()
+{
+    // More categories than the menu can group; the rest must still be listed.
+    g_nTemplateCount = 0;
+    for (int i = 0; i < 40; i++) {
+        std::wstring name = L"T" + std::to_wstring(i);
+        AddTemplate(name.c_str(), (L"C" + std::to_wstring(i)).c_str(), L"md");
+    }
+    wcscpy(g_szCurrentFileExtension, L"md");
+    ShowTemplatePickerMenu(g_hWndMain);
+    Check(g_testPopupMenu.find(L"|T39|") != std::wstring::npos, "the last template is missing");
+    g_nTemplateCount = 0;
+}
+
 //============================================================================
 // Runner
 //============================================================================
@@ -825,6 +980,10 @@ static const TestCase kTests[] = {
     { "failed settings save keeps the settings file",    TestFailedSettingsSaveKeepsSettings, NULL },
     { "administrator save keeps the file when it fails", TestAdministratorSave,        NULL },
     { "path over 259 characters is kept",                TestLongPathIsKept,           NULL },
+    { "template menu ends with all templates",           TestTemplateMenu,             NULL },
+    { "quick template list ends with all templates",     TestQuickTemplateList,        NULL },
+    { "only that submenu crosses the file type",         TestTemplateFileTypeBoundary, NULL },
+    { "many template categories are all listed",         TestManyTemplateCategories,   NULL },
 };
 
 static void ResetEditor()

@@ -22,6 +22,8 @@ Within each version, entries are in chronological (oldest-to-newest) order.
 - Fixed two lines being joined into one when a file contained a doubled carriage return, which some faulty file transfers leave behind.
 - Fixed files with a very long path (over 259 characters): after opening one, RichEditor either forgot which file was open or closed without a message, depending on the build. Such files also open without the special `\\?\` prefix now, if long paths are enabled in Windows.
 - Fixed hidden files being impossible to save without administrator permissions, and a failed save of a new file leaving an empty file behind.
+- New **All Templates** submenu at the end of **Tools → Insert Template** and of the template picker (`Ctrl+Shift+T`): it holds the templates of every file type, so you can use, for example, a Markdown table in an SQL file. Template shortcuts still work only in the file type they belong to. In a file type without templates of its own, the picker now offers this submenu instead of just a message.
+- Fixed a possible crash when the templates of one file type used more than 32 categories.
 
 ---
 

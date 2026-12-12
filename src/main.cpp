@@ -802,8 +802,9 @@ void ViewZoomReset();
 void ExtractFileExtension(LPCWSTR pszFilePath, LPWSTR pszExt, DWORD dwExtSize);
 void UpdateFileExtension(LPCWSTR pszFilePath);
 LPWSTR ExpandTemplateVariables(LPCWSTR pszTemplate, LONG* pCursorOffset);
-void InsertTemplate(int nTemplateIndex);
-BOOL PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu);  // Helper: populate any menu with templates
+void InsertTemplate(int nTemplateIndex, BOOL bAnyFileType = FALSE);
+void PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu, LPCWSTR pszOnlyType = NULL);  // Helper: populate any menu with templates
+static void AppendAllTemplatesMenu(HMENU hMenu);
 void ShowTemplatePickerMenu(HWND hwnd);
 void BuildTemplateMenu(HWND hwnd);
 void BuildFileNewMenu(HWND hwnd);
@@ -1982,8 +1983,10 @@ LPWSTR ExpandTemplateVariables(LPCWSTR pszTemplate, LONG* pCursorOffset)
 
 //============================================================================
 // InsertTemplate - Insert template at cursor position with variable expansion
+// bAnyFileType: TRUE = the user chose it from the All Templates submenu, the only
+// deliberate way to use a template of another file type
 //============================================================================
-void InsertTemplate(int nTemplateIndex)
+void InsertTemplate(int nTemplateIndex, BOOL bAnyFileType)
 {
     if (nTemplateIndex < 0 || nTemplateIndex >= g_nTemplateCount) return;
     
@@ -1993,11 +1996,10 @@ void InsertTemplate(int nTemplateIndex)
     TemplateInfo* pTemplate = &g_Templates[nTemplateIndex];
     
     // Check if template is available for current file type
-    if (pTemplate->szFileExtension[0] != L'\0') {
+    if (!bAnyFileType && pTemplate->szFileExtension[0] != L'\0') {
         // Template has file extension requirement
         if (_wcsicmp(pTemplate->szFileExtension, g_szCurrentFileExtension) != 0) {
-            // File extension doesn't match - don't insert
-            // Silent fail (user probably used wrong extension)
+            // A shortcut of another file type is like an unassigned key here
             return;
         }
     }
@@ -2027,16 +2029,33 @@ void InsertTemplate(int nTemplateIndex)
 }
 
 //============================================================================
+// AppendTemplateItem - Add one template to a menu, with its description if enabled
+//============================================================================
+static void AppendTemplateItem(HMENU hMenu, int nIdBase, int nTemplateIndex)
+{
+    const TemplateInfo& t = g_Templates[nTemplateIndex];
+    WCHAR szMenuText[MAX_TEMPLATE_NAME + MAX_TEMPLATE_DESC + 4];
+    wcscpy(szMenuText, t.szLocalizedName);
+    if (g_bShowMenuDescriptions && t.szLocalizedDescription[0] != L'\0') {
+        wcscat(szMenuText, L": ");
+        wcscat(szMenuText, t.szLocalizedDescription);
+    }
+    AppendMenu(hMenu, MF_STRING, nIdBase + nTemplateIndex, szMenuText);
+}
+
+//============================================================================
 // PopulateTemplateMenu - Helper to populate any HMENU with categorized templates
 // Filters templates by g_szCurrentFileExtension and organizes them by category
-// bForToolsMenu: TRUE = use for Tools→Insert Template (allows "no templates" messages)
-//                FALSE = use for Ctrl+Shift+T popup (caller handles empty case)
-// Returns: TRUE if any templates were added, FALSE if no matching templates
+// bForToolsMenu: TRUE = a submenu per category, for Tools→Insert Template
+//                FALSE = flat with category headers, for Ctrl+Shift+T
+// pszOnlyType: NULL = templates that work in the current file;
+//              otherwise only those of exactly this type, for All Templates
 //============================================================================
-BOOL PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu)
+void PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu, LPCWSTR pszOnlyType)
 {
-    if (!hMenu) return FALSE;
-    
+    if (!hMenu) return;
+    const int nIdBase = pszOnlyType ? ID_TOOLS_ALL_TEMPLATES_BASE : ID_TOOLS_TEMPLATE_BASE;
+
     // Build category map
     struct TemplateCategoryInfo {
         WCHAR szName[MAX_TEMPLATE_CATEGORY];         // canonical grouping key
@@ -2052,8 +2071,8 @@ BOOL PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu)
     // Group templates by category, filtered by current file extension
     for (int i = 0; i < g_nTemplateCount; i++) {
         // Skip templates not available for current file type
-        if (g_Templates[i].szFileExtension[0] != L'\0') {
-            if (_wcsicmp(g_Templates[i].szFileExtension, g_szCurrentFileExtension) != 0) {
+        if (pszOnlyType || g_Templates[i].szFileExtension[0] != L'\0') {
+            if (_wcsicmp(g_Templates[i].szFileExtension, pszOnlyType ? pszOnlyType : g_szCurrentFileExtension) != 0) {
                 continue;  // Skip this template
             }
         }
@@ -2075,6 +2094,10 @@ BOOL PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu)
         }
         
         if (catIndex == -1) {
+            if (categoryCount == (int)_countof(categories)) {
+                uncategorizedTemplates[uncategorizedCount++] = i;
+                continue;
+            }
             catIndex = categoryCount++;
             wcscpy(categories[catIndex].szName, g_Templates[i].szCategory);
             wcscpy(categories[catIndex].szDisplayName,
@@ -2092,13 +2115,10 @@ BOOL PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu)
     
     // If no templates match current file type
     if (categoryCount == 0 && uncategorizedCount == 0) {
-        if (bForToolsMenu) {
-            // For Tools menu, show "No templates for file type" message
-            WCHAR szNoTemplatesForType[64];
-            LoadString(GetModuleHandle(NULL), IDS_NO_TEMPLATES_FOR_FILETYPE, szNoTemplatesForType, 64);
-            AppendMenu(hMenu, MF_STRING | MF_GRAYED, ID_TOOLS_TEMPLATE_BASE, szNoTemplatesForType);
-        }
-        return FALSE;
+        WCHAR szNoTemplatesForType[64];
+        LoadString(GetModuleHandle(NULL), IDS_NO_TEMPLATES_FOR_FILETYPE, szNoTemplatesForType, 64);
+        AppendMenu(hMenu, MF_STRING | MF_GRAYED, 0, szNoTemplatesForType);
+        return;
     }
     
     // Create submenu for each category (Tools menu) OR flatten with headers (popup menu)
@@ -2109,18 +2129,7 @@ BOOL PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu)
             
             // Add templates in this category
             for (int t = 0; t < categories[c].count; t++) {
-                int templateIndex = categories[c].templateIndices[t];
-                
-                // Build menu text with description if enabled
-                WCHAR szMenuText[MAX_TEMPLATE_NAME + MAX_TEMPLATE_DESC + 4];
-                wcscpy(szMenuText, g_Templates[templateIndex].szLocalizedName);
-                
-                if (g_bShowMenuDescriptions && g_Templates[templateIndex].szLocalizedDescription[0] != L'\0') {
-                    wcscat(szMenuText, L": ");
-                    wcscat(szMenuText, g_Templates[templateIndex].szLocalizedDescription);
-                }
-                
-                AppendMenu(hCategoryMenu, MF_STRING, ID_TOOLS_TEMPLATE_BASE + templateIndex, szMenuText);
+                AppendTemplateItem(hCategoryMenu, nIdBase, categories[c].templateIndices[t]);
             }
             
             // Add category submenu
@@ -2133,18 +2142,7 @@ BOOL PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu)
             
             // Add templates in this category directly to root menu
             for (int t = 0; t < categories[c].count; t++) {
-                int templateIndex = categories[c].templateIndices[t];
-                
-                // Build menu text with description if enabled
-                WCHAR szMenuText[MAX_TEMPLATE_NAME + MAX_TEMPLATE_DESC + 4];
-                wcscpy(szMenuText, g_Templates[templateIndex].szLocalizedName);
-                
-                if (g_bShowMenuDescriptions && g_Templates[templateIndex].szLocalizedDescription[0] != L'\0') {
-                    wcscat(szMenuText, L": ");
-                    wcscat(szMenuText, g_Templates[templateIndex].szLocalizedDescription);
-                }
-                
-                AppendMenu(hMenu, MF_STRING, ID_TOOLS_TEMPLATE_BASE + templateIndex, szMenuText);
+                AppendTemplateItem(hMenu, nIdBase, categories[c].templateIndices[t]);
             }
             
             // Add separator after category (except after last one if no uncategorized templates)
@@ -2162,21 +2160,64 @@ BOOL PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu)
     
     // Add uncategorized templates at root level (below categories)
     for (int i = 0; i < uncategorizedCount; i++) {
-        int templateIndex = uncategorizedTemplates[i];
-        
-        // Build menu text with description if enabled
-        WCHAR szMenuText[MAX_TEMPLATE_NAME + MAX_TEMPLATE_DESC + 4];
-        wcscpy(szMenuText, g_Templates[templateIndex].szLocalizedName);
-        
-        if (g_bShowMenuDescriptions && g_Templates[templateIndex].szLocalizedDescription[0] != L'\0') {
-            wcscat(szMenuText, L": ");
-            wcscat(szMenuText, g_Templates[templateIndex].szLocalizedDescription);
-        }
-        
-        AppendMenu(hMenu, MF_STRING, ID_TOOLS_TEMPLATE_BASE + templateIndex, szMenuText);
+        AppendTemplateItem(hMenu, nIdBase, uncategorizedTemplates[i]);
     }
-    
-    return TRUE;
+}
+
+//============================================================================
+// GetTemplateTypeName - Display name of a file type, for example "Markdown Document"
+// Returns: FALSE for a type without its own name; pszName is then ".ext"
+//============================================================================
+static BOOL GetTemplateTypeName(LPCWSTR pszExtension, LPWSTR pszName, int cchName)
+{
+    UINT uID = 0;
+    if (_wcsicmp(pszExtension, L"md") == 0) uID = IDS_MARKDOWN_DOCUMENT;
+    else if (_wcsicmp(pszExtension, L"txt") == 0) uID = IDS_TEXT_DOCUMENT;
+    else if (_wcsicmp(pszExtension, L"html") == 0 || _wcsicmp(pszExtension, L"htm") == 0) uID = IDS_HTML_DOCUMENT;
+
+    if (uID) {
+        LoadStringResource(uID, pszName, cchName);
+    } else {
+        _snwprintf(pszName, cchName, L".%s", pszExtension);
+        pszName[cchName - 1] = L'\0';
+    }
+    return uID != 0;
+}
+
+//============================================================================
+// AppendAllTemplatesMenu - Add the All Templates submenu at the end of a menu
+// It holds the templates of every file type, a submenu per type, followed by the
+// templates that work everywhere.
+//============================================================================
+static void AppendAllTemplatesMenu(HMENU hMenu)
+{
+    HMENU hAllMenu = CreatePopupMenu();
+    BOOL bHaveUniversal = FALSE;
+    for (int i = 0; i < g_nTemplateCount; i++) {
+        LPCWSTR pszType = g_Templates[i].szFileExtension;
+        if (pszType[0] == L'\0') {
+            bHaveUniversal = TRUE;
+            continue;
+        }
+        int nFirst = 0;
+        while (_wcsicmp(g_Templates[nFirst].szFileExtension, pszType) != 0) nFirst++;
+        if (nFirst != i) continue;  // this type is in the menu already
+
+        HMENU hTypeMenu = CreatePopupMenu();
+        PopulateTemplateMenu(hTypeMenu, FALSE, pszType);
+        WCHAR szTypeName[64];
+        GetTemplateTypeName(pszType, szTypeName, 64);
+        AppendMenu(hAllMenu, MF_STRING | MF_POPUP, (UINT_PTR)hTypeMenu, szTypeName);
+    }
+    if (bHaveUniversal) {
+        if (GetMenuItemCount(hAllMenu) > 0) AppendMenu(hAllMenu, MF_SEPARATOR, 0, NULL);
+        PopulateTemplateMenu(hAllMenu, FALSE, L"");
+    }
+
+    WCHAR szAllTemplates[64];
+    LoadStringResource(IDS_MENU_ALL_TEMPLATES, szAllTemplates, 64);
+    AppendMenu(hMenu, MF_SEPARATOR, 0, NULL);
+    AppendMenu(hMenu, MF_STRING | MF_POPUP, (UINT_PTR)hAllMenu, szAllTemplates);
 }
 
 //============================================================================
@@ -2201,17 +2242,9 @@ void ShowTemplatePickerMenu(HWND hwnd)
     if (!hPopupMenu) return;
     
     // Populate menu with templates (FALSE = popup menu, not Tools menu)
-    BOOL bHasTemplates = PopulateTemplateMenu(hPopupMenu, FALSE);
-    
-    // If no templates match current file type, show message
-    if (!bHasTemplates) {
-        DestroyMenu(hPopupMenu);
-        WCHAR szNoTemplatesForType[64];
-        LoadString(GetModuleHandle(NULL), IDS_NO_TEMPLATES_FOR_FILETYPE, szNoTemplatesForType, 64);
-        MessageBox(hwnd, szNoTemplatesForType, L"RichEditor", MB_ICONINFORMATION);
-        return;
-    }
-    
+    PopulateTemplateMenu(hPopupMenu, FALSE);
+    AppendAllTemplatesMenu(hPopupMenu);
+
     // Get cursor position in RichEdit
     CHARRANGE cr = RE_GetSel(g_hWndEdit);
     POINTL ptlEdit = {0, 0};
@@ -2304,6 +2337,7 @@ void BuildTemplateMenu(HWND hwnd)
     } else {
         // Populate menu with templates (TRUE = Tools menu, handles "no templates" message)
         PopulateTemplateMenu(hTemplateMenu, TRUE);
+        AppendAllTemplatesMenu(hTemplateMenu);
     }
     
     DrawMenuBar(hwnd);
@@ -2389,15 +2423,8 @@ void BuildFileNewMenu(HWND hwnd)
             }
             
             // Skip unknown extensions (only show known types: md, txt, html, htm)
-            BOOL isKnownExtension = FALSE;
-            if (_wcsicmp(g_Templates[i].szFileExtension, L"md") == 0 ||
-                _wcsicmp(g_Templates[i].szFileExtension, L"txt") == 0 ||
-                _wcsicmp(g_Templates[i].szFileExtension, L"html") == 0 ||
-                _wcsicmp(g_Templates[i].szFileExtension, L"htm") == 0) {
-                isKnownExtension = TRUE;
-            }
-            
-            if (!isKnownExtension) {
+            WCHAR szTypeName[64];
+            if (!GetTemplateTypeName(g_Templates[i].szFileExtension, szTypeName, 64)) {
                 continue;  // Skip this template for File→New menu
             }
             
@@ -2415,17 +2442,7 @@ void BuildFileNewMenu(HWND hwnd)
                 typeIndex = fileTypeCount++;
                 wcscpy(fileTypes[typeIndex].szExtension, g_Templates[i].szFileExtension);
                 
-                // Generate display name based on extension (only known types reach here)
-                if (_wcsicmp(g_Templates[i].szFileExtension, L"md") == 0) {
-                    LoadString(GetModuleHandle(NULL), IDS_MARKDOWN_DOCUMENT, fileTypes[typeIndex].szTypeName, 64);
-                } else if (_wcsicmp(g_Templates[i].szFileExtension, L"txt") == 0) {
-                    LoadString(GetModuleHandle(NULL), IDS_TEXT_DOCUMENT, fileTypes[typeIndex].szTypeName, 64);
-                } else if (_wcsicmp(g_Templates[i].szFileExtension, L"html") == 0 || 
-                           _wcsicmp(g_Templates[i].szFileExtension, L"htm") == 0) {
-                    LoadString(GetModuleHandle(NULL), IDS_HTML_DOCUMENT, fileTypes[typeIndex].szTypeName, 64);
-                }
-                // Note: No fallback needed - unknown extensions filtered earlier
-                
+                wcscpy(fileTypes[typeIndex].szTypeName, szTypeName);
                 fileTypes[typeIndex].count = 0;
             }
             
@@ -3893,6 +3910,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                             if (templateIdx >= 0 && templateIdx < g_nTemplateCount) {
                                 InsertTemplate(templateIdx);
                             }
+                        }
+                        // Handle the All Templates submenu
+                        else if (wmId >= ID_TOOLS_ALL_TEMPLATES_BASE && wmId < ID_TOOLS_ALL_TEMPLATES_BASE + MAX_TEMPLATES) {
+                            InsertTemplate(wmId - ID_TOOLS_ALL_TEMPLATES_BASE, TRUE);
                         }
                         // Handle File→New template items
                         else if (wmId >= ID_FILE_NEW_TEMPLATE_BASE && wmId < ID_FILE_NEW_TEMPLATE_BASE + 32) {

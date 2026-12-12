@@ -108,6 +108,8 @@ Three things to keep in mind when writing `script:` expressions:
 
 Templates insert snippets with variables. You can insert them from `Tools -> Insert Template`, use the template picker (`Ctrl+Shift+T`), or create new documents from templates under `File -> New`.
 
+Both the menu and the picker offer the templates that belong to the type of the current file, and their shortcuts work only there. For the occasional exception, for example a Markdown table in an SQL file, the last item `All Templates` holds the templates of every file type, grouped by type.
+
 ### Template Variables
 
 Templates support these variables:

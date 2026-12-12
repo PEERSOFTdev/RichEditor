@@ -57,6 +57,7 @@
 #define ID_TOOLS_INSERT_TEMPLATE        1203  // Insert Template submenu
 #define ID_TOOLS_SHOW_TEMPLATE_DESCRIPTIONS 1204  // Toggle template descriptions in menu
 #define ID_TOOLS_TEMPLATE_BASE          7000  // Base for template menu items (7000-7099)
+#define ID_TOOLS_ALL_TEMPLATES_BASE     7100  // Same templates from the All Templates submenu (7100-7199)
 #define ID_TOOLS_RELOAD_ADDONS          1205  // Reload Addons (Phase 2.14)
 #define ID_TOOLS_APPLY_AUTOCORRECTIONS  1210  // Apply Autocorrections submenu
 #define ID_TOOLS_AUTOCORRECTION_BASE    10000 // Base for dynamic autocorrection menu items (10000-10099)
@@ -316,5 +317,8 @@
 #define IDS_TEXT_INCOMPLETE             2203  // File opened read-only because the editor cannot hold all of it
 #define IDS_ENCODING_PROMPT             2204  // Save as UTF-8 instead? (%s = encoding name)
 #define IDS_ENCODING_AUTOSAVE           2205  // Autosave paused (%s = encoding name)
+
+// Template menu (2206)
+#define IDS_MENU_ALL_TEMPLATES          2206  // "All Templates" submenu, the last item of the template menus
 
 #endif // RESOURCE_H

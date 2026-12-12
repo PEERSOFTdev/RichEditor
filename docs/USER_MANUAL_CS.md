@@ -108,6 +108,8 @@ Při psaní výrazů `script:` je třeba mít na paměti tři věci:
 
 Šablony vkládají textové bloky s proměnnými. Můžete je vložit z `Nástroje -> Vložit šablonu`, použít výběr šablon (`Ctrl+Shift+T`), nebo vytvořit nový dokument ze šablony v `Soubor -> Nový`.
 
+Nabídka i výběr šablon obsahují šablony, které patří k typu aktuálního souboru, a jen tam fungují jejich klávesové zkratky. Pro občasnou výjimku, například tabulku Markdown v souboru SQL, slouží poslední položka `Všechny šablony` se šablonami všech typů souborů, seskupenými podle typu.
+
 ### Proměnné šablon
 
 Šablony podporují:
