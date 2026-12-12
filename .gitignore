@@ -55,3 +55,10 @@ ToDo.txt
 # clang-tidy-related
 .cache/
 compile_commands.json
+
+# Beads / Dolt files
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*

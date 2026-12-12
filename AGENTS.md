@@ -127,6 +127,16 @@ This is the concise, current guide for contributors and AI agents. The detailed 
 - **All commits must be GPG-signed** (`git commit -S`). The repository enforces signed commits via branch protection. Never use `--no-gpg-sign`; if GPG signing fails, stop and alert the user.
 - **Never push to the remote.** Agents must only commit locally. Pushing is always a human action.
 
+## Open Work and Evidence
+
+- Open work is in **beads** (`bd`, prefix `re`): `bd ready` lists it. A bead points to the work;
+  `HANDOFF.md` holds the evidence. Its `6.x` section numbers are never renumbered.
+- `HANDOFF.md` and memory files stay in use even if `bd prime` says otherwise. Do not use
+  `bd remember`, because export leaves it out.
+- Before committing, run `bd export -o .beads/issues.jsonl`. This repository is public: the
+  confidentiality rule above applies to beads too.
+- Do not run `bd init` here: it makes its own Git commit and adds a sync remote (`HANDOFF.md` section 4).
+
 ## Where to Look
 
 - `src/main.cpp`: all primary logic
@@ -134,6 +144,7 @@ This is the concise, current guide for contributors and AI agents. The detailed 
 - `Reference.md`: full phase-by-phase feature reference and usage details; update for every user-facing or architectural change
 - `docs/notes/AGENTS_APPENDIX.md`: historical deep dives and patterns
 - `docs/CHANGE_CHECKLIST.md`: post-change documentation checklist
+- `HANDOFF.md`: established facts, open questions and the proposed order of work
 - `docs/requests/`: user-requested features tracked as individual `UR-NNN_*.md` files
 
 ## User Request Workflow
