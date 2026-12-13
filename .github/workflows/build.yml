@@ -125,6 +125,47 @@ jobs:
             (cd dist && zip -r "RichEditor-${TAG}-${variant}.zip" "RichEditor-${TAG}-${variant}/")
           done
 
+      # The release text is the version's section of the changelog, so that it is written
+      # once, in the commit that makes each change. A missing section fails the release
+      # instead of publishing one without its changes.
+      - name: Write release notes
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          awk -v h="## ${TAG} (" '
+            index($0, h) == 1 { f = 1; next }
+            f && /^## / { exit }
+            f && $0 != "---" { l[++n] = $0 }
+            END {
+              s = 1
+              while (s <= n && l[s] == "") s++
+              while (n >= s && l[n] == "") n--
+              for (i = s; i <= n; i++) print l[i]
+            }' docs/CHANGELOG.md > changelog-section.md
+          if [ ! -s changelog-section.md ]; then
+            echo "::error file=docs/CHANGELOG.md::No changelog section starts with '## ${TAG} ('"
+            exit 1
+          fi
+          {
+            echo "## Changelog"
+            echo
+            cat changelog-section.md
+            echo
+            cat <<EOF
+          ## Which download should I choose?
+
+          | Build | Best for | Notes |
+          |-------|----------|-------|
+          | **RichEditor-${TAG}-mingw.zip** | Most users | Cross-compiled with GCC/MinGW. Slightly larger binary. |
+          | **RichEditor-${TAG}-msvc.zip** | Smallest size | Built with Microsoft Visual C++. Smaller binary. |
+
+          Both builds are **functionally identical** — same features, same UI, same accessibility support. Both are fully static with no DLL dependencies. Choose either one.
+
+          Each archive contains the executable, documentation (English + Czech user manuals), changelog, and license.
+
+          Source code: https://github.com/PEERSOFTdev/RichEditor
+          EOF
+          } > release-notes.md
+
       - name: Create release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5  # v3.0.6
         with:
@@ -132,16 +173,4 @@ jobs:
             dist/RichEditor-${{ steps.version.outputs.tag }}-mingw.zip
             dist/RichEditor-${{ steps.version.outputs.tag }}-msvc.zip
           generate_release_notes: true
-          body: |
-            ## Which download should I choose?
-
-            | Build | Best for | Notes |
-            |-------|----------|-------|
-            | **RichEditor-${{ steps.version.outputs.tag }}-mingw.zip** | Most users | Cross-compiled with GCC/MinGW. Slightly larger binary. |
-            | **RichEditor-${{ steps.version.outputs.tag }}-msvc.zip** | Smallest size | Built with Microsoft Visual C++. Smaller binary. |
-
-            Both builds are **functionally identical** — same features, same UI, same accessibility support. Both are fully static with no DLL dependencies. Choose either one.
-
-            Each archive contains the executable, documentation (English + Czech user manuals), changelog, and license.
-
-            Source code: https://github.com/PEERSOFTdev/RichEditor
+          body_path: release-notes.md

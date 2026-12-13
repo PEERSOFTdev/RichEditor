@@ -250,7 +250,8 @@ Exceptions the history cannot tell: v1.0.0 is dated by the first commit (`1d0668
 phases shipped under the `2,1,0,0` label and are folded into the v2.1.0 section.
 
 Releases since v2.9.0 also have signed Git tags (`v2.9.0`, `v2.10.0`, ...), and a pushed
-`vX.Y.Z` tag makes the workflow publish the release. To list the commits of a version:
+`vX.Y.Z` tag makes the workflow publish the release, with the version's changelog section
+as its text. The release fails if `## vX.Y.Z (` is missing. To list the commits of a version:
 
 ```bash
 git log --oneline v2.10.0..v2.11.0

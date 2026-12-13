@@ -172,17 +172,29 @@ The first run warned that the v4 actions target Node.js 20, which GitHub replace
 with Node.js 24 (`re-aia`). Since 2026-12-13 the workflow uses checkout v7.0.1,
 upload-artifact v7.0.2, download-artifact v8.0.2 and action-gh-release v3.0.6, all on
 Node.js 24. Their breaking changes do not affect this workflow: downloads are by
-name, uploads stay zipped, and the release action keeps the `files`, `body` and
+name, uploads stay zipped, and the release action keeps the `files`, `body_path` and
 `generate_release_notes` inputs. The release job itself runs only for a version tag,
-so it is first tried by the v2.11 release.
+and was first used by the v2.11.0 release, which it published without warnings.
+
+The release text is the version's section of `docs/CHANGELOG.md`, under a "Changelog"
+heading, followed by the download guide. Up to v2.10.0 the owner pasted the changelog
+in by hand, and v2.11.0 was published with the guide alone, which is why the step was
+added. It fails the release when no section starts with `## vX.Y.Z (`, so `## Unreleased`
+must be renamed before tagging. Checked locally on 2026-12-13 by running the step from
+the workflow: v2.11.0 and v2.10.0 give their sections without the `---` separators, and
+an unknown tag fails with an error naming the changelog.
 
 The MSVC compiler reports warnings on 21 lines of older code (`re-yf9`); they do not
 fail the build.
 
-### 6.6 Release (`re-17h`)
+### 6.6 Release (`re-17h`, closed)
 
-v2.10.0 (2026-06-12) is the latest release. The owner wants v2.11 soon, with bug
-fixes but no new features first.
+v2.11.0 was released on 2026-12-13: the owner pushed the signed tag on the release
+commit `d191cf3`, and run 49117306693 built, tested (42 of 42 in both builds) and
+published it with the new action versions. Checked without starting the programs:
+both zips hold the program, LICENSE, both READMEs, both manuals and the changelog;
+both programs carry version 2.11.0.0, the About text "RichEditor v2.11.0" and the
+long path declaration. Sizes: MinGW 375,296 bytes, MSVC 361,984 bytes.
 
 The MSVC startup crash that `c0a2306` fixed was never released. Measured on
 2026-12-13 by starting each build hidden, with crash dialogs off, for 5 seconds: the
