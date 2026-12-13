@@ -431,6 +431,20 @@ struct TemplateInfo {
 TemplateInfo g_Templates[MAX_TEMPLATES];
 int g_nTemplateCount = 0;
 
+// File types: built in, defined by [FileTypeN] sections, or implied by the
+// extension of a template that no definition covers. Fixed-size fields, like
+// TemplateInfo: a vector of std::wstring records made GCC 13 crash with LTO.
+struct DocType {
+    WCHAR szName[64];         // as written in the INI; UseTemplatesFrom refers to it
+    WCHAR szDisplayName[64];  // translated name for menus and dialogs
+    WCHAR szExtensions[128];  // lower case, separated by ';', the first is the default
+    WCHAR szUseFrom[256];     // UseTemplatesFrom as written, separated by ',' or ';'
+    BOOL bBuiltIn;            // may be replaced by a definition in RichEditor.ini
+};
+#define MAX_DOC_TYPES 32      // File→New has a command range of 32
+DocType g_DocTypes[MAX_DOC_TYPES];
+int g_nDocTypes = 0;
+
 // Current file extension for template filtering
 WCHAR g_szCurrentFileExtension[MAX_TEMPLATE_FILEEXT] = L"txt";
 
@@ -738,9 +752,9 @@ void OpenUserPath(LPCWSTR pszPath);
 void ShowError(UINT uMessageID, LPCWSTR pszEnglishMessage, DWORD dwError);
 void ShowSaveTextFailure(SaveTextFailure failure, DWORD dwError);
 static void RestoreForegroundAfterElevation();
-void FileNew();
-void FileNewFromTemplate(int nTemplateIndex);
-void BuildFileDialogFilter(LPWSTR pszFilter, DWORD cchFilter, int* pnFilterCount, int* pnTxtFilterIndex, BOOL bIncludeAllSupported);
+BOOL FileNew();
+void FileNewOfType(int nType);
+std::wstring BuildFileDialogFilter(BOOL bIncludeAllSupported);
 void FileOpen();
 BOOL FileSave();
 BOOL FileSaveAs();
@@ -803,8 +817,11 @@ void ExtractFileExtension(LPCWSTR pszFilePath, LPWSTR pszExt, DWORD dwExtSize);
 void UpdateFileExtension(LPCWSTR pszFilePath);
 LPWSTR ExpandTemplateVariables(LPCWSTR pszTemplate, LONG* pCursorOffset);
 void InsertTemplate(int nTemplateIndex, BOOL bAnyFileType = FALSE);
-void PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu, LPCWSTR pszOnlyType = NULL);  // Helper: populate any menu with templates
-static void AppendAllTemplatesMenu(HMENU hMenu);
+static void ReadLocalizedValue(const WCHAR* pszData, LPCWSTR pszSection, LPCWSTR pszKey, LPCWSTR pszLangCode,
+                               LPWSTR pszValue, DWORD cchValue, LPCWSTR pszDefault);
+BOOL IsExtensionInList(const WCHAR *szExt, const WCHAR *szList);
+void LoadFileTypes(const std::vector<INISource>& sources);
+int PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu, int nIdBase, int nType);
 void ShowTemplatePickerMenu(HWND hwnd);
 void BuildTemplateMenu(HWND hwnd);
 void BuildFileNewMenu(HWND hwnd);
@@ -1398,9 +1415,6 @@ void LoadTemplates(const std::vector<INISource>& sources)
     // Pre-compute language code once
     WCHAR szLangCode[16];
     GetSystemLanguageCode(szLangCode, 16);
-    WCHAR szLangOnly[4] = L"";
-    wcsncpy(szLangOnly, szLangCode, 2);
-    szLangOnly[2] = L'\0';
 
     for (size_t src = 0; src < sources.size(); src++) {
         const WCHAR* pszData = sources[src].pszData;
@@ -1494,48 +1508,13 @@ void LoadTemplates(const std::vector<INISource>& sources)
                 g_Templates[nSlot].szTemplate[MAX_TEMPLATE_VALUE - 1] = L'\0';
             }
 
-            // Localized name
-            WCHAR szLocalizedKey[64];
-            _snwprintf(szLocalizedKey, 64, L"Name.%s", szLangCode);
-            szLocalizedKey[63] = L'\0';
-            ReadINIValueFromData(pszData, szSection, szLocalizedKey,
-                                 g_Templates[nSlot].szLocalizedName, MAX_TEMPLATE_NAME, L"");
-            if (g_Templates[nSlot].szLocalizedName[0] == L'\0') {
-                _snwprintf(szLocalizedKey, 64, L"Name.%s", szLangOnly);
-                szLocalizedKey[63] = L'\0';
-                ReadINIValueFromData(pszData, szSection, szLocalizedKey,
-                                     g_Templates[nSlot].szLocalizedName, MAX_TEMPLATE_NAME, L"");
-            }
-            if (g_Templates[nSlot].szLocalizedName[0] == L'\0') {
-                wcscpy(g_Templates[nSlot].szLocalizedName, g_Templates[nSlot].szName);
-            }
-
-            // Localized description
-            _snwprintf(szLocalizedKey, 64, L"Description.%s", szLangCode);
-            szLocalizedKey[63] = L'\0';
-            ReadINIValueFromData(pszData, szSection, szLocalizedKey,
-                                 g_Templates[nSlot].szLocalizedDescription, MAX_TEMPLATE_DESC, L"");
-            if (g_Templates[nSlot].szLocalizedDescription[0] == L'\0') {
-                _snwprintf(szLocalizedKey, 64, L"Description.%s", szLangOnly);
-                szLocalizedKey[63] = L'\0';
-                ReadINIValueFromData(pszData, szSection, szLocalizedKey,
-                                     g_Templates[nSlot].szLocalizedDescription, MAX_TEMPLATE_DESC, L"");
-            }
-            if (g_Templates[nSlot].szLocalizedDescription[0] == L'\0') {
-                wcscpy(g_Templates[nSlot].szLocalizedDescription, g_Templates[nSlot].szDescription);
-            }
-
-            // Localized category
-            _snwprintf(szLocalizedKey, 64, L"Category.%s", szLangCode);
-            szLocalizedKey[63] = L'\0';
-            ReadINIValueFromData(pszData, szSection, szLocalizedKey,
-                                 g_Templates[nSlot].szLocalizedCategory, MAX_TEMPLATE_CATEGORY, L"");
-            if (g_Templates[nSlot].szLocalizedCategory[0] == L'\0') {
-                _snwprintf(szLocalizedKey, 64, L"Category.%s", szLangOnly);
-                szLocalizedKey[63] = L'\0';
-                ReadINIValueFromData(pszData, szSection, szLocalizedKey,
-                                     g_Templates[nSlot].szLocalizedCategory, MAX_TEMPLATE_CATEGORY, L"");
-            }
+            // Localized name, description and category
+            ReadLocalizedValue(pszData, szSection, L"Name", szLangCode,
+                               g_Templates[nSlot].szLocalizedName, MAX_TEMPLATE_NAME, g_Templates[nSlot].szName);
+            ReadLocalizedValue(pszData, szSection, L"Description", szLangCode,
+                               g_Templates[nSlot].szLocalizedDescription, MAX_TEMPLATE_DESC, g_Templates[nSlot].szDescription);
+            ReadLocalizedValue(pszData, szSection, L"Category", szLangCode,
+                               g_Templates[nSlot].szLocalizedCategory, MAX_TEMPLATE_CATEGORY, L"");
 
             // Shortcut
             WCHAR szShortcut[64];
@@ -1561,6 +1540,214 @@ void LoadTemplates(const std::vector<INISource>& sources)
             }
         }
     }
+}
+
+//============================================================================
+// ReadLocalizedValue - Read Key.cs_CZ, then Key.cs, then fall back to pszDefault
+//============================================================================
+static void ReadLocalizedValue(const WCHAR* pszData, LPCWSTR pszSection, LPCWSTR pszKey, LPCWSTR pszLangCode,
+                               LPWSTR pszValue, DWORD cchValue, LPCWSTR pszDefault)
+{
+    WCHAR szKey[64];
+    _snwprintf(szKey, 64, L"%s.%s", pszKey, pszLangCode);
+    szKey[63] = L'\0';
+    ReadINIValueFromData(pszData, pszSection, szKey, pszValue, cchValue, L"");
+    if (pszValue[0] == L'\0') {
+        _snwprintf(szKey, 64, L"%s.%.2s", pszKey, pszLangCode);
+        szKey[63] = L'\0';
+        ReadINIValueFromData(pszData, pszSection, szKey, pszValue, cchValue, pszDefault);
+    }
+}
+
+//============================================================================
+// File types
+//============================================================================
+static int FindDocTypeByName(LPCWSTR pszName)
+{
+    for (int t = 0; t < g_nDocTypes; t++) {
+        if (_wcsicmp(g_DocTypes[t].szName, pszName) == 0) return t;
+    }
+    return -1;
+}
+
+// Returns: the index of the type that has this extension, or -1
+static int FindDocTypeOfExtension(LPCWSTR pszExtension)
+{
+    if (!pszExtension[0]) return -1;
+    for (int t = 0; t < g_nDocTypes; t++) {
+        if (IsExtensionInList(pszExtension, g_DocTypes[t].szExtensions)) return t;
+    }
+    return -1;
+}
+
+// The next name of a ',' or ';' list, without the spaces around it
+// Returns: FALSE at the end of the list
+static BOOL NextName(LPCWSTR& p, LPWSTR pszName, int cchName)
+{
+    while (*p == L' ' || *p == L',' || *p == L';') p++;
+    if (!*p) return FALSE;
+    int n = 0;
+    while (*p && *p != L',' && *p != L';') {
+        if (n < cchName - 1) pszName[n++] = *p;
+        p++;
+    }
+    while (n > 0 && pszName[n - 1] == L' ') n--;
+    pszName[n] = L'\0';
+    return TRUE;
+}
+
+static void LogFileTypeProblem(LPCWSTR pszFormat, LPCWSTR pszName, LPCWSTR pszDetail)
+{
+    WCHAR szMsg[384];
+    _snwprintf(szMsg, 384, pszFormat, pszName, pszDetail);
+    szMsg[383] = L'\0';
+    LogAddonMessage(szMsg);
+}
+
+//============================================================================
+// AddDocType - Add or replace a file type; extensions are a ',' or ';' list
+//============================================================================
+static void AddDocType(LPCWSTR pszName, LPCWSTR pszDisplayName, LPCWSTR pszExtensions,
+                       LPCWSTR pszUseFrom, BOOL bBuiltIn)
+{
+    int nExisting = FindDocTypeByName(pszName);
+    if (nExisting >= 0) {
+        // RichEditor.ini comes before the addons, so a later duplicate is ignored,
+        // except over a built-in type, which the user may redefine
+        if (!g_DocTypes[nExisting].bBuiltIn) {
+            LogFileTypeProblem(L"[File types] \"%s\" is defined twice; the second definition is ignored.%s\r\n",
+                               pszName, L"");
+            return;
+        }
+        g_nDocTypes--;
+        memmove(&g_DocTypes[nExisting], &g_DocTypes[nExisting + 1], (g_nDocTypes - nExisting) * sizeof(DocType));
+    }
+    if (g_nDocTypes >= MAX_DOC_TYPES) return;
+
+    DocType& type = g_DocTypes[g_nDocTypes];
+    ZeroMemory(&type, sizeof(type));
+    wcsncpy_s(type.szName, 64, pszName, _TRUNCATE);
+    wcsncpy_s(type.szDisplayName, 64, pszDisplayName, _TRUNCATE);
+    wcsncpy_s(type.szUseFrom, 256, pszUseFrom, _TRUNCATE);
+    type.bBuiltIn = bBuiltIn;
+    WCHAR szExt[MAX_TEMPLATE_FILEEXT + 1];
+    for (LPCWSTR p = pszExtensions; NextName(p, szExt, MAX_TEMPLATE_FILEEXT + 1); ) {
+        LPWSTR pszExt = (szExt[0] == L'.') ? szExt + 1 : szExt;  // ".md" means md
+        _wcslwr(pszExt);
+        if (!pszExt[0] || wcslen(pszExt) >= MAX_TEMPLATE_FILEEXT) continue;
+        if (FindDocTypeOfExtension(pszExt) >= 0) {
+            LogFileTypeProblem(L"[File types] \"%s\": the extension %s belongs to another type and is ignored.\r\n",
+                               pszName, pszExt);
+            continue;
+        }
+        if (type.szExtensions[0]) wcsncat_s(type.szExtensions, 128, L";", _TRUNCATE);
+        wcsncat_s(type.szExtensions, 128, pszExt, _TRUNCATE);
+    }
+    g_nDocTypes++;
+}
+
+//============================================================================
+// LoadFileTypes - Build g_DocTypes; call after LoadTemplates
+//============================================================================
+void LoadFileTypes(const std::vector<INISource>& sources)
+{
+    g_nDocTypes = 0;
+    WCHAR szText[64];
+    LoadStringResource(IDS_TYPE_TEXT, szText, 64);
+    AddDocType(L"Markdown", L"Markdown", L"md,markdown", L"", TRUE);
+    AddDocType(L"Text", szText, L"txt", L"", TRUE);
+    AddDocType(L"HTML", L"HTML", L"html,htm", L"", TRUE);
+
+    WCHAR szLangCode[16];
+    GetSystemLanguageCode(szLangCode, 16);
+    for (size_t src = 0; src < sources.size(); src++) {
+        const WCHAR* pszData = sources[src].pszData;
+        if (!pszData) continue;
+        for (int idx = 1; ; idx++) {
+            WCHAR szSection[32], szName[64], szDisplay[64], szExtensions[256], szUseFrom[256];
+            _snwprintf(szSection, 32, L"FileType%d", idx);
+            ReadINIValueFromData(pszData, szSection, L"Name", szName, 64, L"");
+            if (!szName[0]) break;
+            ReadLocalizedValue(pszData, szSection, L"Name", szLangCode, szDisplay, 64, szName);
+            ReadINIValueFromData(pszData, szSection, L"Extensions", szExtensions, 256, L"");
+            ReadINIValueFromData(pszData, szSection, L"UseTemplatesFrom", szUseFrom, 256, L"");
+            AddDocType(szName, szDisplay, szExtensions, szUseFrom, FALSE);
+        }
+    }
+
+    // A template extension without a definition is a type of its own. If all its
+    // templates share one category, that is the name it has always shown.
+    for (int i = 0; i < g_nTemplateCount; i++) {
+        LPCWSTR pszExt = g_Templates[i].szFileExtension;
+        if (!pszExt[0] || FindDocTypeOfExtension(pszExt) >= 0) continue;
+        LPCWSTR pszCategory = g_Templates[i].szLocalizedCategory[0] ? g_Templates[i].szLocalizedCategory
+                                                                    : g_Templates[i].szCategory;
+        for (int j = i + 1; j < g_nTemplateCount && pszCategory[0]; j++) {
+            if (_wcsicmp(g_Templates[j].szFileExtension, pszExt) == 0 &&
+                _wcsicmp(g_Templates[j].szCategory, g_Templates[i].szCategory) != 0) {
+                pszCategory = L"";
+            }
+        }
+        WCHAR szDisplay[64];
+        // A category that is already the name of a type would replace that type
+        if (!pszCategory[0] || FindDocTypeByName(pszCategory) >= 0) {
+            _snwprintf(szDisplay, 64, L".%s", pszExt);
+        } else {
+            _snwprintf(szDisplay, 64, L"%s", pszCategory);
+        }
+        szDisplay[63] = L'\0';
+        AddDocType(szDisplay, szDisplay, pszExt, L"", FALSE);
+    }
+
+    for (int t = 0; t < g_nDocTypes; t++) {
+        WCHAR szName[64];
+        for (LPCWSTR p = g_DocTypes[t].szUseFrom; NextName(p, szName, 64); ) {
+            if (FindDocTypeByName(szName) < 0) {
+                LogFileTypeProblem(L"[File types] \"%s\": UseTemplatesFrom names the unknown type \"%s\".\r\n",
+                                   g_DocTypes[t].szName, szName);
+            }
+        }
+    }
+}
+
+//============================================================================
+// GetTemplateRank - How a template fits the type of the current document
+// Returns: 0 = own type, 1.. = borrowed in the order of UseTemplatesFrom,
+//          1000 = for all files, -1 = not available here
+//============================================================================
+static int GetTemplateRank(int nTemplateIndex)
+{
+    if (g_Templates[nTemplateIndex].szFileExtension[0] == L'\0') return 1000;
+    int nType = FindDocTypeOfExtension(g_Templates[nTemplateIndex].szFileExtension);
+    int nDocType = FindDocTypeOfExtension(g_szCurrentFileExtension);
+    if (nType < 0 || nDocType < 0) return -1;
+    if (nType == nDocType) return 0;
+    WCHAR szName[64];
+    int nRank = 1;
+    for (LPCWSTR p = g_DocTypes[nDocType].szUseFrom; NextName(p, szName, 64); nRank++) {
+        if (FindDocTypeByName(szName) == nType) return nRank;
+    }
+    return -1;
+}
+
+//============================================================================
+// FindShortcutTemplate - The template a shortcut means in the current document
+// Several file types may give a template the same shortcut; the best rank wins.
+// Returns: template index, or -1 if none of them is available here
+//============================================================================
+static int FindShortcutTemplate(int nTemplateIndex)
+{
+    int nBest = -1, nBestRank = 0;
+    for (int i = 0; i < g_nTemplateCount; i++) {
+        if (g_Templates[i].wVirtualKey != g_Templates[nTemplateIndex].wVirtualKey ||
+            g_Templates[i].fModifiers != g_Templates[nTemplateIndex].fModifiers) continue;
+        int nRank = GetTemplateRank(i);
+        if (nRank >= 0 && (nBest < 0 || nRank < nBestRank)) {
+            nBest = i;
+            nBestRank = nRank;
+        }
+    }
+    return nBest;
 }
 
 // Legacy no-arg overload: loads from main INI cache only
@@ -1995,14 +2182,8 @@ void InsertTemplate(int nTemplateIndex, BOOL bAnyFileType)
     
     TemplateInfo* pTemplate = &g_Templates[nTemplateIndex];
     
-    // Check if template is available for current file type
-    if (!bAnyFileType && pTemplate->szFileExtension[0] != L'\0') {
-        // Template has file extension requirement
-        if (_wcsicmp(pTemplate->szFileExtension, g_szCurrentFileExtension) != 0) {
-            // A shortcut of another file type is like an unassigned key here
-            return;
-        }
-    }
+    // A template of an unrelated file type is like an unassigned key here
+    if (!bAnyFileType && GetTemplateRank(nTemplateIndex) < 0) return;
     
     // Expand variables
     LONG nCursorOffset = -1;
@@ -2043,18 +2224,38 @@ static void AppendTemplateItem(HMENU hMenu, int nIdBase, int nTemplateIndex)
     AppendMenu(hMenu, MF_STRING, nIdBase + nTemplateIndex, szMenuText);
 }
 
+// The file type of a template: an index into g_DocTypes, -1 for all files, or
+// -2 if its type did not fit into g_DocTypes
+static int GetTemplateType(int nTemplateIndex)
+{
+    LPCWSTR pszExt = g_Templates[nTemplateIndex].szFileExtension;
+    int nType = FindDocTypeOfExtension(pszExt);
+    return pszExt[0] ? (nType >= 0 ? nType : -2) : -1;
+}
+
+static int CountTemplatesOfType(int nType)
+{
+    int nCount = 0;
+    for (int i = 0; i < g_nTemplateCount; i++) {
+        if (GetTemplateType(i) == nType) nCount++;
+    }
+    return nCount;
+}
+
 //============================================================================
-// PopulateTemplateMenu - Helper to populate any HMENU with categorized templates
-// Filters templates by g_szCurrentFileExtension and organizes them by category
+// PopulateTemplateMenu - Add the templates of one file type, grouped by category
 // bForToolsMenu: TRUE = a submenu per category, for Tools→Insert Template
 //                FALSE = flat with category headers, for Ctrl+Shift+T
-// pszOnlyType: NULL = templates that work in the current file;
-//              otherwise only those of exactly this type, for All Templates
+// nIdBase: ID_TOOLS_TEMPLATE_BASE, or ID_TOOLS_ALL_TEMPLATES_BASE for All Templates
+// nType: index into g_DocTypes, or -1 for the templates for all files
+// Returns: the number of templates added
 //============================================================================
-void PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu, LPCWSTR pszOnlyType)
+int PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu, int nIdBase, int nType)
 {
-    if (!hMenu) return;
-    const int nIdBase = pszOnlyType ? ID_TOOLS_ALL_TEMPLATES_BASE : ID_TOOLS_TEMPLATE_BASE;
+    if (!hMenu) return 0;
+    // A category that only repeats the name of the type says nothing
+    LPCWSTR pszTypeName = (nType >= 0) ? g_DocTypes[nType].szName : L"";
+    LPCWSTR pszTypeDisplay = (nType >= 0) ? g_DocTypes[nType].szDisplayName : L"";
 
     // Build category map
     struct TemplateCategoryInfo {
@@ -2068,17 +2269,15 @@ void PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu, LPCWSTR pszOnlyType)
     int uncategorizedTemplates[MAX_TEMPLATES];
     int uncategorizedCount = 0;
     
-    // Group templates by category, filtered by current file extension
+    // Group templates by category
     for (int i = 0; i < g_nTemplateCount; i++) {
-        // Skip templates not available for current file type
-        if (pszOnlyType || g_Templates[i].szFileExtension[0] != L'\0') {
-            if (_wcsicmp(g_Templates[i].szFileExtension, pszOnlyType ? pszOnlyType : g_szCurrentFileExtension) != 0) {
-                continue;  // Skip this template
-            }
-        }
-        
+        if (GetTemplateType(i) != nType) continue;
+
         // Check if template has a category
-        if (g_Templates[i].szCategory[0] == L'\0') {
+        LPCWSTR pszCategory = g_Templates[i].szCategory;
+        if (pszCategory[0] == L'\0' || _wcsicmp(pszCategory, pszTypeName) == 0 ||
+            _wcsicmp(pszCategory, pszTypeDisplay) == 0 ||
+            _wcsicmp(g_Templates[i].szLocalizedCategory, pszTypeDisplay) == 0) {
             // No category - add to uncategorized list
             uncategorizedTemplates[uncategorizedCount++] = i;
             continue;
@@ -2111,14 +2310,6 @@ void PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu, LPCWSTR pszOnlyType)
         }
         
         categories[catIndex].templateIndices[categories[catIndex].count++] = i;
-    }
-    
-    // If no templates match current file type
-    if (categoryCount == 0 && uncategorizedCount == 0) {
-        WCHAR szNoTemplatesForType[64];
-        LoadString(GetModuleHandle(NULL), IDS_NO_TEMPLATES_FOR_FILETYPE, szNoTemplatesForType, 64);
-        AppendMenu(hMenu, MF_STRING | MF_GRAYED, 0, szNoTemplatesForType);
-        return;
     }
     
     // Create submenu for each category (Tools menu) OR flatten with headers (popup menu)
@@ -2162,58 +2353,67 @@ void PopulateTemplateMenu(HMENU hMenu, BOOL bForToolsMenu, LPCWSTR pszOnlyType)
     for (int i = 0; i < uncategorizedCount; i++) {
         AppendTemplateItem(hMenu, nIdBase, uncategorizedTemplates[i]);
     }
+    return categoryCount + uncategorizedCount;
 }
 
 //============================================================================
-// GetTemplateTypeName - Display name of a file type, for example "Markdown Document"
-// Returns: FALSE for a type without its own name; pszName is then ".ext"
+// AppendTemplateGroup - Add the templates of a type under its name: as a
+// submenu in the menu bar, as a header in the flat picker
 //============================================================================
-static BOOL GetTemplateTypeName(LPCWSTR pszExtension, LPWSTR pszName, int cchName)
+static void AppendTemplateGroup(HMENU hMenu, BOOL bForToolsMenu, int nIdBase, int nType)
 {
-    UINT uID = 0;
-    if (_wcsicmp(pszExtension, L"md") == 0) uID = IDS_MARKDOWN_DOCUMENT;
-    else if (_wcsicmp(pszExtension, L"txt") == 0) uID = IDS_TEXT_DOCUMENT;
-    else if (_wcsicmp(pszExtension, L"html") == 0 || _wcsicmp(pszExtension, L"htm") == 0) uID = IDS_HTML_DOCUMENT;
-
-    if (uID) {
-        LoadStringResource(uID, pszName, cchName);
-    } else {
-        _snwprintf(pszName, cchName, L".%s", pszExtension);
-        pszName[cchName - 1] = L'\0';
-    }
-    return uID != 0;
-}
-
-//============================================================================
-// AppendAllTemplatesMenu - Add the All Templates submenu at the end of a menu
-// It holds the templates of every file type, a submenu per type, followed by the
-// templates that work everywhere.
-//============================================================================
-static void AppendAllTemplatesMenu(HMENU hMenu)
-{
-    HMENU hAllMenu = CreatePopupMenu();
-    BOOL bHaveUniversal = FALSE;
-    for (int i = 0; i < g_nTemplateCount; i++) {
-        LPCWSTR pszType = g_Templates[i].szFileExtension;
-        if (pszType[0] == L'\0') {
-            bHaveUniversal = TRUE;
-            continue;
-        }
-        int nFirst = 0;
-        while (_wcsicmp(g_Templates[nFirst].szFileExtension, pszType) != 0) nFirst++;
-        if (nFirst != i) continue;  // this type is in the menu already
-
+    if (CountTemplatesOfType(nType) == 0) return;
+    LPCWSTR pszName = g_DocTypes[nType].szDisplayName;
+    if (bForToolsMenu) {
         HMENU hTypeMenu = CreatePopupMenu();
-        PopulateTemplateMenu(hTypeMenu, FALSE, pszType);
-        WCHAR szTypeName[64];
-        GetTemplateTypeName(pszType, szTypeName, 64);
-        AppendMenu(hAllMenu, MF_STRING | MF_POPUP, (UINT_PTR)hTypeMenu, szTypeName);
+        PopulateTemplateMenu(hTypeMenu, FALSE, nIdBase, nType);
+        AppendMenu(hMenu, MF_STRING | MF_POPUP, (UINT_PTR)hTypeMenu, pszName);
+    } else {
+        if (GetMenuItemCount(hMenu) > 0) AppendMenu(hMenu, MF_SEPARATOR, 0, NULL);
+        AppendMenu(hMenu, MF_STRING | MF_GRAYED, 0, pszName);
+        PopulateTemplateMenu(hMenu, FALSE, nIdBase, nType);
     }
-    if (bHaveUniversal) {
-        if (GetMenuItemCount(hAllMenu) > 0) AppendMenu(hAllMenu, MF_SEPARATOR, 0, NULL);
-        PopulateTemplateMenu(hAllMenu, FALSE, L"");
+}
+
+//============================================================================
+// FillTemplateMenu - The templates for the current document: its own type, the
+// types it borrows from, those for all files, and All Templates at the end
+//============================================================================
+static void FillTemplateMenu(HMENU hMenu, BOOL bForToolsMenu)
+{
+    int nDocType = FindDocTypeOfExtension(g_szCurrentFileExtension);
+    int nCount = 0;
+    BOOL bBorrowed = FALSE;
+    if (nDocType >= 0) {
+        nCount = PopulateTemplateMenu(hMenu, bForToolsMenu, ID_TOOLS_TEMPLATE_BASE, nDocType);
+        WCHAR szName[64];
+        for (LPCWSTR p = g_DocTypes[nDocType].szUseFrom; NextName(p, szName, 64); ) {
+            int nType = FindDocTypeByName(szName);
+            if (nType < 0 || nType == nDocType) continue;
+            int nBorrowed = CountTemplatesOfType(nType);
+            AppendTemplateGroup(hMenu, bForToolsMenu, ID_TOOLS_TEMPLATE_BASE, nType);
+            nCount += nBorrowed;
+            bBorrowed |= (nBorrowed > 0);
+        }
+    }
+    if (bBorrowed && CountTemplatesOfType(-1)) AppendMenu(hMenu, MF_SEPARATOR, 0, NULL);
+    nCount += PopulateTemplateMenu(hMenu, bForToolsMenu, ID_TOOLS_TEMPLATE_BASE, -1);
+
+    if (nCount == 0) {
+        WCHAR szNoTemplatesForType[64];
+        LoadStringResource(IDS_NO_TEMPLATES_FOR_FILETYPE, szNoTemplatesForType, 64);
+        AppendMenu(hMenu, MF_STRING | MF_GRAYED, 0, szNoTemplatesForType);
     }
 
+    // All Templates: every type in a submenu, then the templates for all files
+    HMENU hAllMenu = CreatePopupMenu();
+    for (int t = 0; t < g_nDocTypes; t++) {
+        AppendTemplateGroup(hAllMenu, TRUE, ID_TOOLS_ALL_TEMPLATES_BASE, t);
+    }
+    if (CountTemplatesOfType(-1)) {
+        if (GetMenuItemCount(hAllMenu) > 0) AppendMenu(hAllMenu, MF_SEPARATOR, 0, NULL);
+        PopulateTemplateMenu(hAllMenu, FALSE, ID_TOOLS_ALL_TEMPLATES_BASE, -1);
+    }
     WCHAR szAllTemplates[64];
     LoadStringResource(IDS_MENU_ALL_TEMPLATES, szAllTemplates, 64);
     AppendMenu(hMenu, MF_SEPARATOR, 0, NULL);
@@ -2242,8 +2442,7 @@ void ShowTemplatePickerMenu(HWND hwnd)
     if (!hPopupMenu) return;
     
     // Populate menu with templates (FALSE = popup menu, not Tools menu)
-    PopulateTemplateMenu(hPopupMenu, FALSE);
-    AppendAllTemplatesMenu(hPopupMenu);
+    FillTemplateMenu(hPopupMenu, FALSE);
 
     // Get cursor position in RichEdit
     CHARRANGE cr = RE_GetSel(g_hWndEdit);
@@ -2336,8 +2535,7 @@ void BuildTemplateMenu(HWND hwnd)
         AppendMenu(hTemplateMenu, MF_STRING | MF_GRAYED, ID_TOOLS_TEMPLATE_BASE, szNoTemplates);
     } else {
         // Populate menu with templates (TRUE = Tools menu, handles "no templates" message)
-        PopulateTemplateMenu(hTemplateMenu, TRUE);
-        AppendAllTemplatesMenu(hTemplateMenu);
+        FillTemplateMenu(hTemplateMenu, TRUE);
     }
     
     DrawMenuBar(hwnd);
@@ -2403,65 +2601,12 @@ void BuildFileNewMenu(HWND hwnd)
     // Add separator
     AppendMenu(hNewMenu, MF_SEPARATOR, 0, NULL);
     
-    // Group templates by file type (extension)
-    if (g_nTemplateCount > 0) {
-        // Build file type map
-        struct FileTypeTemplateInfo {
-            WCHAR szExtension[MAX_TEMPLATE_FILEEXT];
-            WCHAR szTypeName[64];  // Display name like "Markdown Document"
-            int templateIndices[MAX_TEMPLATES];
-            int count;
-        };
-        FileTypeTemplateInfo fileTypes[32];
-        int fileTypeCount = 0;
-        
-        // Group templates by file extension
-        for (int i = 0; i < g_nTemplateCount; i++) {
-            // Skip templates without file extension (universal templates)
-            if (g_Templates[i].szFileExtension[0] == L'\0') {
-                continue;
-            }
-            
-            // Skip unknown extensions (only show known types: md, txt, html, htm)
-            WCHAR szTypeName[64];
-            if (!GetTemplateTypeName(g_Templates[i].szFileExtension, szTypeName, 64)) {
-                continue;  // Skip this template for File→New menu
-            }
-            
-            // Find or create file type
-            int typeIndex = -1;
-            for (int t = 0; t < fileTypeCount; t++) {
-                if (_wcsicmp(fileTypes[t].szExtension, g_Templates[i].szFileExtension) == 0) {
-                    typeIndex = t;
-                    break;
-                }
-            }
-            
-            if (typeIndex == -1) {
-                // Create new file type entry
-                typeIndex = fileTypeCount++;
-                wcscpy(fileTypes[typeIndex].szExtension, g_Templates[i].szFileExtension);
-                
-                wcscpy(fileTypes[typeIndex].szTypeName, szTypeName);
-                fileTypes[typeIndex].count = 0;
-            }
-            
-            fileTypes[typeIndex].templateIndices[fileTypes[typeIndex].count++] = i;
-        }
-        
-        // Add file type menu items
-        // For each file type, add ONE menu item that creates file with first template
-        for (int t = 0; t < fileTypeCount; t++) {
-            // Use first template of this type for File→New
-            int templateIndex = fileTypes[t].templateIndices[0];
-            
-            // Menu text: "Markdown Document"
-            AppendMenu(hNewMenu, MF_STRING, 
-                      ID_FILE_NEW_TEMPLATE_BASE + templateIndex,
-                      fileTypes[t].szTypeName);
-        }
+    // An empty document of every file type except Text, which Blank Document is
+    for (int t = 0; t < g_nDocTypes; t++) {
+        if (IsExtensionInList(L"txt", g_DocTypes[t].szExtensions)) continue;
+        AppendMenu(hNewMenu, MF_STRING, ID_FILE_NEW_TEMPLATE_BASE + t, g_DocTypes[t].szDisplayName);
     }
-    
+
     DrawMenuBar(hwnd);
 }
 
@@ -3907,9 +4052,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                         // Handle template shortcuts (Ctrl+1, Ctrl+B, etc.)
                         else if (wmId >= ID_TOOLS_TEMPLATE_BASE && wmId < ID_TOOLS_TEMPLATE_BASE + MAX_TEMPLATES) {
                             int templateIdx = wmId - ID_TOOLS_TEMPLATE_BASE;
-                            if (templateIdx >= 0 && templateIdx < g_nTemplateCount) {
-                                InsertTemplate(templateIdx);
+                            // A shortcut (HIWORD 1) is shared by every template that has it;
+                            // the one that fits the current document best is meant.
+                            if (HIWORD(wParam) == 1 && templateIdx < g_nTemplateCount) {
+                                templateIdx = FindShortcutTemplate(templateIdx);
                             }
+                            InsertTemplate(templateIdx);
                         }
                         // Handle the All Templates submenu
                         else if (wmId >= ID_TOOLS_ALL_TEMPLATES_BASE && wmId < ID_TOOLS_ALL_TEMPLATES_BASE + MAX_TEMPLATES) {
@@ -3917,10 +4065,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                         }
                         // Handle File→New template items
                         else if (wmId >= ID_FILE_NEW_TEMPLATE_BASE && wmId < ID_FILE_NEW_TEMPLATE_BASE + 32) {
-                            int templateIdx = wmId - ID_FILE_NEW_TEMPLATE_BASE;
-                            if (templateIdx >= 0 && templateIdx < g_nTemplateCount) {
-                                FileNewFromTemplate(templateIdx);
-                            }
+                            FileNewOfType(wmId - ID_FILE_NEW_TEMPLATE_BASE);
                         }
                         // Handle filter selection from Tools menu
                         else if (wmId >= ID_TOOLS_FILTER_BASE && wmId < ID_TOOLS_FILTER_BASE + 100) {
@@ -8551,13 +8696,14 @@ int LoadHistoryList(LPCWSTR pszSection, WCHAR history[][MAX_SEARCH_TEXT], int ma
 //============================================================================
 // FileNew - Create new document
 //============================================================================
-void FileNew()
+// Returns: FALSE if the user kept the current document
+BOOL FileNew()
 {
     // Check for unsaved changes
     if (!PromptSaveChanges()) {
-        return;
+        return FALSE;
     }
-    
+
     // Clear editor (block EN_CHANGE notifications)
     g_bSettingText = TRUE;
     SetWindowText(g_hWndEdit, L"");
@@ -8592,80 +8738,19 @@ void FileNew()
     UpdateTitle();
     UpdateStatusBar();
     SetFocus(g_hWndEdit);
+    return TRUE;
 }
 
 //============================================================================
-// FileNewFromTemplate - Create new file with template content
+// FileNewOfType - Create an empty document of a file type (File→New)
+// Its templates and its extension for saving are ready at once.
 //============================================================================
-void FileNewFromTemplate(int nTemplateIndex)
+void FileNewOfType(int nType)
 {
-    if (nTemplateIndex < 0 || nTemplateIndex >= g_nTemplateCount) {
-        return;
-    }
-    
-    // Check for unsaved changes
-    if (!PromptSaveChanges()) {
-        return;
-    }
-    
-    TemplateInfo* pTemplate = &g_Templates[nTemplateIndex];
-    
-    // Expand template variables
-    LONG nCursorOffset = -1;
-    LPWSTR pszExpanded = ExpandTemplateVariables(pTemplate->szTemplate, &nCursorOffset);
-    if (!pszExpanded) {
-        // Fall back to blank document if expansion fails
-        FileNew();
-        return;
-    }
-    
-    // Set expanded template as document content (block EN_CHANGE notifications)
-    g_bSettingText = TRUE;
-    SetWindowText(g_hWndEdit, pszExpanded);
-    g_bSettingText = FALSE;
-    // RichEdit resets zoom on WM_SETTEXT; restore the user's zoom level
-    if (g_nZoomPercent != 100)
-        SendMessage(g_hWndEdit, EM_SETZOOM, (WPARAM)g_nZoomPercent, (LPARAM)100);
-    g_bLineIndexDirty = true;  // template content loaded; EN_CHANGE was suppressed
-    
-    free(pszExpanded);
-    
-    // Reset state (untitled document with template content)
-    g_szFileName[0] = L'\0';
-    g_szFileTitle[0] = L'\0';
-    g_bModified = TRUE;  // Mark as modified (has unsaved template content)
-    SetDocumentEncoding(CP_UTF8);
-    g_LineEnding = LINE_ENDING_CRLF;
-
-    ClearBookmarks();
-    g_szBookmarkSectionKey[0] = L'\0';
-    g_nLastTextLen = GetWindowTextLength(g_hWndEdit);
-    
-    // Set file extension based on template's file type
-    if (pTemplate->szFileExtension[0] != L'\0') {
-        wcscpy(g_szCurrentFileExtension, pTemplate->szFileExtension);
-    } else {
-        wcscpy(g_szCurrentFileExtension, L"txt");
-    }
-    
-    // Rebuild template and File→New menus to reflect new file type
-    if (g_hWndMain) {
-        BuildTemplateMenu(g_hWndMain);
-        BuildFileNewMenu(g_hWndMain);
-    }
-    
-    // Position cursor if %cursor% was found
-    if (nCursorOffset >= 0) {
-        RE_SetSel(g_hWndEdit, nCursorOffset, nCursorOffset);
-        SendMessage(g_hWndEdit, EM_SCROLLCARET, 0, 0);  // Scroll cursor into view
-    } else {
-        // No cursor marker - position at start
-        SendMessage(g_hWndEdit, EM_SETSEL, 0, 0);
-    }
-    
-    UpdateTitle();
-    UpdateStatusBar();
-    SetFocus(g_hWndEdit);
+    if (nType < 0 || nType >= g_nDocTypes || !FileNew()) return;
+    LPCWSTR p = g_DocTypes[nType].szExtensions;
+    NextName(p, g_szCurrentFileExtension, MAX_TEMPLATE_FILEEXT);  // the first is the default
+    BuildTemplateMenu(g_hWndMain);
 }
 
 //============================================================================
@@ -8695,247 +8780,40 @@ BOOL IsExtensionInList(const WCHAR *szExt, const WCHAR *szList)
 }
 
 //============================================================================
-// BuildFileDialogFilter - Build file filter string for Open/Save dialogs
-// Builds filter string from template categories with localized labels
-// Format: "All Supported Types (*.md;*.txt)\0*.md;*.txt\0Markdown Files (*.md)\0*.md\0Text Files (*.txt)\0*.txt\0All Files (*.*)\0*.*\0"
-// The first entry is always a combined "All Supported Types" filter
-// pszFilter: Output buffer for filter string (must be at least 1024 WCHARs)
-// cchFilter: Size of output buffer in WCHARs
-// pnFilterCount: Optional output - receives number of filters added (can be NULL)
-// pnTxtFilterIndex: Optional output - receives 1-based index of "Text Files" filter (can be NULL)
-//                   Set to -1 if txt is already in a category filter
-// bIncludeAllSupported: If TRUE, prepend a combined "All Supported Types" entry (for Open);
-//                       if FALSE, omit it (for Save As where a specific type is preferred)
+// BuildFileDialogFilter - Filter for the Open and Save As dialogs, from g_DocTypes
+// Format: "Markdown Files (*.md;*.markdown)\0*.md;*.markdown\0...All Files (*.*)\0*.*\0\0"
+// bIncludeAllSupported: TRUE = start with "All Supported Types" (for Open). For
+// Save As the type at index t of g_DocTypes is then entry t + 1, All Files the last.
 //============================================================================
-void BuildFileDialogFilter(LPWSTR pszFilter, DWORD cchFilter, int* pnFilterCount, int* pnTxtFilterIndex, BOOL bIncludeAllSupported)
+std::wstring BuildFileDialogFilter(BOOL bIncludeAllSupported)
 {
-    if (!pszFilter || cchFilter < 1024) return;
-    
-    int pos = 0;
-    
-    // Structure to map category names to their extensions
-    struct CategoryFilter {
-        WCHAR szCategoryName[MAX_FILTER_NAME];
-        WCHAR szExtensions[256];
-    };
-    CategoryFilter categoryFilters[32];
-    int categoryCount = 0;
-    
-    // Load localized strings
-    WCHAR szFiles[64];
-    WCHAR szTextFiles[64];
-    LoadString(GetModuleHandle(NULL), IDS_FILES, szFiles, 64);
-    LoadString(GetModuleHandle(NULL), IDS_TEXT_FILES, szTextFiles, 64);
-    
-    // Build category → extensions mapping from templates
-    for (int i = 0; i < g_nTemplateCount; i++) {
-        if (g_Templates[i].szFileExtension[0] == L'\0') continue;
-        
-        // Determine category name (use Category field or fallback to uppercase extension)
-        WCHAR szCategory[MAX_FILTER_NAME];
-        if (g_Templates[i].szCategory[0] != L'\0') {
-            wcscpy(szCategory, g_Templates[i].szCategory);
+    std::wstring filter, allPatterns;
+    WCHAR szLabel[256], szFormat[64];
+    LoadStringResource(IDS_TYPE_FILES, szFormat, 64);
+    for (int t = 0; t < g_nDocTypes; t++) {
+        // "md;markdown" becomes "*.md;*.markdown"
+        std::wstring pattern;
+        WCHAR szExt[MAX_TEMPLATE_FILEEXT];
+        for (LPCWSTR p = g_DocTypes[t].szExtensions; NextName(p, szExt, MAX_TEMPLATE_FILEEXT); ) {
+            pattern += (pattern.empty() ? L"*." : L";*.");
+            pattern += szExt;
+        }
+        if (g_DocTypes[t].bBuiltIn && wcscmp(g_DocTypes[t].szName, L"Text") == 0) {
+            LoadStringResource(IDS_TEXT_FILES, szLabel, 256);  // the established translation
         } else {
-            // Fallback: use uppercase extension as category name
-            wcscpy(szCategory, g_Templates[i].szFileExtension);
-            _wcsupr(szCategory);
+            _snwprintf(szLabel, 256, szFormat, g_DocTypes[t].szDisplayName);
+            szLabel[255] = L'\0';
         }
-        
-        // Find existing category or create new one
-        int catIndex = -1;
-        for (int j = 0; j < categoryCount; j++) {
-            if (wcscmp(categoryFilters[j].szCategoryName, szCategory) == 0) {
-                catIndex = j;
-                break;
-            }
-        }
-        
-        if (catIndex == -1) {
-            // New category - create it
-            if (categoryCount < 32) {
-                wcscpy(categoryFilters[categoryCount].szCategoryName, szCategory);
-                wcscpy(categoryFilters[categoryCount].szExtensions, g_Templates[i].szFileExtension);
-                categoryCount++;
-            }
-        } else {
-            // Existing category - append extension if not already present
-            if (!IsExtensionInList(g_Templates[i].szFileExtension, categoryFilters[catIndex].szExtensions)) {
-                wcscat(categoryFilters[catIndex].szExtensions, L";");
-                wcscat(categoryFilters[catIndex].szExtensions, g_Templates[i].szFileExtension);
-            }
-        }
+        filter += std::wstring(szLabel) + L" (" + pattern + L")" + L'\0' + pattern + L'\0';
+        if (!allPatterns.empty()) allPatterns += L';';
+        allPatterns += pattern;
     }
-    
-    // Determine if "Text Files (*.txt)" needs a built-in entry
-    BOOL txtAlreadyAdded = FALSE;
-    for (int i = 0; i < categoryCount; i++) {
-        if (IsExtensionInList(L"txt", categoryFilters[i].szExtensions)) {
-            txtAlreadyAdded = TRUE;
-            break;
-        }
-    }
-    
-    // --- "All Supported Types" combined entry (first, Open dialog only) ---
     if (bIncludeAllSupported) {
-        // Collect all unique extensions across categories + built-in txt
-        WCHAR szAllExts[512] = L"";
-        for (int i = 0; i < categoryCount; i++) {
-            // Append each extension from this category
-            const WCHAR *p = categoryFilters[i].szExtensions;
-            while (*p) {
-                const WCHAR *pStart = p;
-                while (*p && *p != L';') p++;
-                size_t len = p - pStart;
-                if (len > 0) {
-                    WCHAR szExt[MAX_TEMPLATE_FILEEXT];
-                    wcsncpy(szExt, pStart, len);
-                    szExt[len] = L'\0';
-                    if (!IsExtensionInList(szExt, szAllExts)) {
-                        if (szAllExts[0] != L'\0') wcscat(szAllExts, L";");
-                        wcscat(szAllExts, szExt);
-                    }
-                }
-                if (*p == L';') p++;
-            }
-        }
-        if (!txtAlreadyAdded) {
-            if (szAllExts[0] != L'\0') wcscat(szAllExts, L";");
-            wcscat(szAllExts, L"txt");
-        }
-        
-        // Build display form: "All Supported Types (*.md;*.txt)"
-        WCHAR szAllLabel[512];
-        LoadStringResource(IDS_ALL_SUPPORTED_TYPES, szAllLabel, 256);
-        wcscat(szAllLabel, L" (*.");
-        {
-            WCHAR szDisplayExt[256];
-            wcscpy(szDisplayExt, szAllExts);
-            WCHAR *pSemi = wcschr(szDisplayExt, L';');
-            while (pSemi != NULL) {
-                size_t remaining = wcslen(pSemi);
-                wmemmove(pSemi + 3, pSemi + 1, remaining);
-                pSemi[0] = L';';
-                pSemi[1] = L'*';
-                pSemi[2] = L'.';
-                pSemi = wcschr(pSemi + 3, L';');
-            }
-            wcscat(szAllLabel, szDisplayExt);
-        }
-        wcscat(szAllLabel, L")");
-        
-        // Build pattern form: "*.md;*.txt"
-        WCHAR szAllPattern[256];
-        wcscpy(szAllPattern, L"*.");
-        {
-            WCHAR szPatternExt[256];
-            wcscpy(szPatternExt, szAllExts);
-            WCHAR *pSemi = wcschr(szPatternExt, L';');
-            while (pSemi != NULL) {
-                size_t remaining = wcslen(pSemi);
-                wmemmove(pSemi + 3, pSemi + 1, remaining);
-                pSemi[0] = L';';
-                pSemi[1] = L'*';
-                pSemi[2] = L'.';
-                pSemi = wcschr(pSemi + 3, L';');
-            }
-            wcscat(szAllPattern, szPatternExt);
-        }
-        
-        // Write "All Supported Types" as first filter entry
-        wcscpy(pszFilter + pos, szAllLabel);
-        pos += wcslen(szAllLabel) + 1;
-        wcscpy(pszFilter + pos, szAllPattern);
-        pos += wcslen(szAllPattern) + 1;
+        LoadStringResource(IDS_ALL_SUPPORTED_TYPES, szLabel, 256);
+        filter = std::wstring(szLabel) + L" (" + allPatterns + L")" + L'\0' + allPatterns + L'\0' + filter;
     }
-    
-    // --- Per-category filter entries ---
-    for (int i = 0; i < categoryCount; i++) {
-        // Build label: "Markdown Files (*.md)" or "HTML Files (*.htm;*.html)"
-        WCHAR szFilterLabel[256];
-        wcscpy(szFilterLabel, categoryFilters[i].szCategoryName);
-        wcscat(szFilterLabel, L" ");
-        wcscat(szFilterLabel, szFiles);  // Localized "Files"
-        wcscat(szFilterLabel, L" (*.");
-        
-        // Replace semicolons with ";*." for display
-        WCHAR szDisplayExt[256];
-        wcscpy(szDisplayExt, categoryFilters[i].szExtensions);
-        WCHAR *pSemi = wcschr(szDisplayExt, L';');
-        while (pSemi != NULL) {
-            // Move string and insert ";*."
-            size_t remaining = wcslen(pSemi);
-            wmemmove(pSemi + 3, pSemi + 1, remaining);
-            pSemi[0] = L';';
-            pSemi[1] = L'*';
-            pSemi[2] = L'.';
-            pSemi = wcschr(pSemi + 3, L';');
-        }
-        
-        wcscat(szFilterLabel, szDisplayExt);
-        wcscat(szFilterLabel, L")");
-        
-        // Build pattern: "*.md" or "*.htm;*.html"
-        WCHAR szPattern[256];
-        wcscpy(szPattern, L"*.");
-        
-        // Replace semicolons with ";*." for pattern
-        WCHAR szPatternExt[256];
-        wcscpy(szPatternExt, categoryFilters[i].szExtensions);
-        pSemi = wcschr(szPatternExt, L';');
-        while (pSemi != NULL) {
-            size_t remaining = wcslen(pSemi);
-            wmemmove(pSemi + 3, pSemi + 1, remaining);
-            pSemi[0] = L';';
-            pSemi[1] = L'*';
-            pSemi[2] = L'.';
-            pSemi = wcschr(pSemi + 3, L';');
-        }
-        
-        wcscat(szPattern, szPatternExt);
-        
-        // Add to filter string
-        wcscpy(pszFilter + pos, szFilterLabel);
-        pos += wcslen(szFilterLabel) + 1;
-        wcscpy(pszFilter + pos, szPattern);
-        pos += wcslen(szPattern) + 1;
-    }
-    
-    // Add "Text Files (*.txt)" as built-in filter (if not already from templates)
-    // When bIncludeAllSupported is TRUE, indices are offset by +1 for the combined entry
-    int indexOffset = bIncludeAllSupported ? 1 : 0;
-    int txtFilterIndex = -1;  // Track txt filter index for FileSaveAs
-    
-    if (!txtAlreadyAdded) {
-        txtFilterIndex = categoryCount + 1 + indexOffset;  // 1-based + optional offset
-        
-        WCHAR szTxtLabel[128];
-        wcscpy(szTxtLabel, szTextFiles);  // Localized "Text Files"
-        wcscat(szTxtLabel, L" (*.txt)");
-        
-        wcscpy(pszFilter + pos, szTxtLabel);
-        pos += wcslen(szTxtLabel) + 1;
-        wcscpy(pszFilter + pos, L"*.txt");
-        pos += wcslen(L"*.txt") + 1;
-    }
-    
-    // Return txt filter index if requested
-    if (pnTxtFilterIndex) {
-        *pnTxtFilterIndex = txtFilterIndex;
-    }
-    
-    // Always add "All Files (*.*)" as last option
-    WCHAR szFilterAll[64];
-    LoadStringResource(IDS_FILE_FILTER_ALL, szFilterAll, 64);
-    wcscpy(pszFilter + pos, szFilterAll);
-    pos += wcslen(szFilterAll) + 1;
-    wcscpy(pszFilter + pos, L"*.*");
-    pos += wcslen(L"*.*") + 1;
-    pszFilter[pos] = L'\0';  // Double null terminator
-    
-    // Return filter count if requested (optional All Supported + categories + txt? + All Files)
-    if (pnFilterCount) {
-        *pnFilterCount = indexOffset + categoryCount + (txtAlreadyAdded ? 0 : 1) + 1;
-    }
+    LoadStringResource(IDS_FILE_FILTER_ALL, szLabel, 256);
+    return filter + szLabel + L'\0' + L"*.*" + L'\0';  // c_str() adds the final terminator
 }
 
 //============================================================================
@@ -9003,8 +8881,8 @@ static BOOL ShowOpenDialogAt(LPCWSTR pszInitialDir, LPCWSTR pszPresetFile)
     // Build the file-type filter string (OFN-style, double-null terminated).
     // Kept alive until after SetFileTypes so the COMDLG_FILTERSPEC pointers
     // remain valid for the duration of the SetFileTypes call.
-    WCHAR szFilter[1024];
-    BuildFileDialogFilter(szFilter, 1024, NULL, NULL, TRUE);
+    std::wstring filter = BuildFileDialogFilter(TRUE);
+    const WCHAR* szFilter = filter.c_str();
 
     // Use IFileOpenDialog (Vista+) whose SetFolder() reliably sets the initial
     // folder, unlike GetOpenFileName's lpstrInitialDir which Windows may
@@ -9015,10 +8893,10 @@ static BOOL ShowOpenDialogAt(LPCWSTR pszInitialDir, LPCWSTR pszPresetFile)
     if (SUCCEEDED(hr))
     {
         // Convert OFN null-delimited filter string to COMDLG_FILTERSPEC array.
-        COMDLG_FILTERSPEC aSpecs[32];
+        COMDLG_FILTERSPEC aSpecs[MAX_DOC_TYPES + 2];  // + All Supported Types and All Files
         int nSpecs = 0;
         for (const WCHAR *p = szFilter;
-             p[0] != L'\0' && nSpecs < 32;
+             p[0] != L'\0' && nSpecs < MAX_DOC_TYPES + 2;
              p += wcslen(p) + 1)
         {
             aSpecs[nSpecs].pszName = p;
@@ -9346,11 +9224,8 @@ BOOL FileSaveAs()
     
     GetDocumentsPath(szInitialDir, EXTENDED_PATH_MAX);
     
-    // Build dynamic filter string based on template categories
-    WCHAR szFilter[1024];
-    int txtFilterIndex = -1;
-    BuildFileDialogFilter(szFilter, 1024, NULL, &txtFilterIndex, FALSE);
-    
+    std::wstring filter = BuildFileDialogFilter(FALSE);
+
     // Determine default filter index and extension
     int nFilterIndex = 1;  // Default to first filter
     WCHAR szDefExt[MAX_TEMPLATE_FILEEXT] = L"txt";
@@ -9364,82 +9239,17 @@ BOOL FileSaveAs()
         ExtractFileExtension(g_szFileName, szDefExt, MAX_TEMPLATE_FILEEXT);
     }
     
-    // Now find the filter index for szDefExt
-    if (szDefExt[0] != L'\0') {
-        // Try to find matching filter by checking if it's txt first
-        if (_wcsicmp(szDefExt, L"txt") == 0 && txtFilterIndex > 0) {
-            nFilterIndex = txtFilterIndex;
-        } else {
-            // For other extensions, search through templates to find which category they belong to
-            // Count unique categories until we find one matching our extension
-            WCHAR seenCategories[32][MAX_FILTER_NAME];
-            int seenCount = 0;
-            BOOL found = FALSE;
-            
-            for (int i = 0; i < g_nTemplateCount && !found; i++) {
-                if (g_Templates[i].szFileExtension[0] == L'\0') continue;
-                
-                // Get this template's category
-                WCHAR szCategory[MAX_FILTER_NAME];
-                if (g_Templates[i].szCategory[0] != L'\0') {
-                    wcscpy(szCategory, g_Templates[i].szCategory);
-                } else {
-                    wcscpy(szCategory, g_Templates[i].szFileExtension);
-                    _wcsupr(szCategory);
-                }
-                
-                // Have we seen this category before?
-                BOOL isSeen = FALSE;
-                for (int j = 0; j < seenCount; j++) {
-                    if (wcscmp(seenCategories[j], szCategory) == 0) {
-                        isSeen = TRUE;
-                        break;
-                    }
-                }
-                
-                if (!isSeen) {
-                    // New category - does it contain our extension?
-                    BOOL categoryMatches = FALSE;
-                    for (int k = 0; k < g_nTemplateCount; k++) {
-                        if (g_Templates[k].szFileExtension[0] == L'\0') continue;
-                        
-                        WCHAR szCat2[MAX_FILTER_NAME];
-                        if (g_Templates[k].szCategory[0] != L'\0') {
-                            wcscpy(szCat2, g_Templates[k].szCategory);
-                        } else {
-                            wcscpy(szCat2, g_Templates[k].szFileExtension);
-                            _wcsupr(szCat2);
-                        }
-                        
-                        if (wcscmp(szCat2, szCategory) == 0 && 
-                            _wcsicmp(g_Templates[k].szFileExtension, szDefExt) == 0) {
-                            categoryMatches = TRUE;
-                            break;
-                        }
-                    }
-                    
-                    if (categoryMatches) {
-                        nFilterIndex = seenCount + 1;  // 1-based index (no "All Supported Types" in Save As)
-                        found = TRUE;
-                    } else {
-                        // Record this category and continue
-                        wcscpy(seenCategories[seenCount], szCategory);
-                        seenCount++;
-                    }
-                }
-            }
-        }
-    } else {
-        // No extension - default to txt
-        wcscpy(szDefExt, L"txt");
-        nFilterIndex = (txtFilterIndex > 0) ? txtFilterIndex : 1;
-    }
-    
+    // Preselect the type of the document; an unknown extension gets All Files,
+    // the entry after the types, so that the dialog does not change it
+    if (szDefExt[0] == L'\0') wcscpy(szDefExt, L"txt");
+    int nType = FindDocTypeOfExtension(szDefExt);
+    nFilterIndex = (nType >= 0) ? nType + 1 : g_nDocTypes + 1;
+
     ofn.lStructSize = sizeof(OPENFILENAME);
     ofn.hwndOwner = g_hWndMain;
     ofn.lpstrFile = szFile;
     ofn.nMaxFile = EXTENDED_PATH_MAX;
-    ofn.lpstrFilter = szFilter;
+    ofn.lpstrFilter = filter.c_str();
     ofn.nFilterIndex = nFilterIndex;  // Dynamic filter index based on file type
     ofn.lpstrInitialDir = szInitialDir;
     ofn.lpstrDefExt = szDefExt;  // Dynamic default extension based on current file
@@ -10785,6 +10595,12 @@ void CreateDefaultINI()
         "; FileExtension: Empty=always available, or specify extension like 'md', 'txt'\r\n"
         "; Shortcut: Optional keyboard shortcut (e.g., Ctrl+1, Ctrl+Shift+C)\r\n"
         "; Escape sequences: \\n (newline), \\t (tab), \\r (carriage return), \\\\ (backslash)\r\n"
+        ";\r\n"
+        "; File types: Markdown (md, markdown), Text (txt) and HTML (html, htm) are built in.\r\n"
+        "; Define more, or redefine those, in [FileType1], [FileType2], ... sections:\r\n"
+        ";   Name=SQL                    ; also Name.cs=... for a translation\r\n"
+        ";   Extensions=sql,ddl          ; the first one is used when saving\r\n"
+        ";   UseTemplatesFrom=Markdown   ; optional: templates and shortcuts of other types\r\n"
         "\r\n"
         "[Templates]\r\n"
         "Count=15\r\n"
@@ -12256,6 +12072,7 @@ void LoadAddons()
     // Load filters, templates and autocorrections from all sources
     LoadFilters(filterSources);
     LoadTemplates(templateSources);
+    LoadFileTypes(templateSources);  // needs the templates: their extensions are types too
     g_AutocorrectionTables.clear();
     LoadAutocorrectionTables(autocorrectionSources);
 

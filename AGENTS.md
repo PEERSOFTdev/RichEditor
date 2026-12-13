@@ -23,6 +23,9 @@ This is the concise, current guide for contributors and AI agents. The detailed 
   path that replaces the document must set. File text must go through `UnifyLineEndings` before
   the edit control sees it, because the control swallows CR CR LF.
 - **UNC paths:** avoid Win32 INI APIs (no `GetPrivateProfileString`).
+- **File types and templates:** a template's availability comes from its file type
+  (`GetTemplateRank`), never from comparing extensions directly. Keep `DocType` and similar
+  global records in fixed arrays: GCC 13 with LTO crashes on vectors of `std::wstring` records.
 - **Long paths:** a document path can be up to `EXTENDED_PATH_MAX`, so never copy it into a
   `MAX_PATH` buffer. Store it only through `SetDocumentPath`.
 - **Small binary size:** prefer refactors over new code; report old/new sizes for feature changes.

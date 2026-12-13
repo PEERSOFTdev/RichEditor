@@ -292,14 +292,10 @@ BEGIN
     
     // Template system strings
     IDS_BLANK_DOCUMENT              "Blank Document"
-    IDS_MARKDOWN_DOCUMENT           "Markdown Document"
-    IDS_TEXT_DOCUMENT               "Text Document"
-    IDS_HTML_DOCUMENT               "HTML Document"
     IDS_NO_TEMPLATES                "No templates configured"
     IDS_NO_TEMPLATES_FOR_FILETYPE   "No templates for this file type"
     IDS_MENU_INSERT_TEMPLATE        "Insert &Template"
     IDS_MENU_NEW                    "&New"
-    IDS_FILES                       "Files"
     IDS_TEXT_FILES                  "Text Files"
     
     // RichEdit library management (Phase 2.8)
@@ -370,6 +366,8 @@ BEGIN
       IDS_AUTOSAVED_FLASH             "[Autosaved]"
       IDS_RELOAD_NO_RESUME_FILE       "No recovery file is available to reload. Use File -> Open to load the file directly."
       IDS_MENU_ALL_TEMPLATES          "&All Templates"
+      IDS_TYPE_TEXT                   "Text"
+      IDS_TYPE_FILES                  "%s Files"
       IDS_TEXT_INCOMPLETE             "This file contains data that RichEditor cannot keep as text. It was opened read-only, so that it cannot be damaged."
       IDS_ENCODING_PROMPT             "The text contains characters that cannot be stored in the encoding of this file (%s).\n\nSave the file as UTF-8 instead? If you choose No, the file will not be saved."
       IDS_ENCODING_AUTOSAVE           "Autosave is paused for this file. The text contains characters that cannot be stored in its encoding (%s). Save the file yourself (Ctrl+S) to convert it to UTF-8, or remove those characters."
@@ -612,14 +610,10 @@ BEGIN
     
     // Template system strings
     IDS_BLANK_DOCUMENT              "Prázdný dokument"
-    IDS_MARKDOWN_DOCUMENT           "Markdown dokument"
-    IDS_TEXT_DOCUMENT               "Textový dokument"
-    IDS_HTML_DOCUMENT               "HTML dokument"
     IDS_NO_TEMPLATES                "Nejsou nakonfigurovány žádné šablony"
     IDS_NO_TEMPLATES_FOR_FILETYPE   "Pro tento typ souboru nejsou žádné šablony"
     IDS_MENU_INSERT_TEMPLATE        "Vložit ša&blonu"
     IDS_MENU_NEW                    "&Nový"
-    IDS_FILES                       "Soubory"
     IDS_TEXT_FILES                  "Textové soubory"
     
     // RichEdit library management (Phase 2.8)
@@ -691,6 +685,8 @@ BEGIN
       IDS_AUTOSAVED_FLASH             "[Automaticky uloženo]"
       IDS_RELOAD_NO_RESUME_FILE       "Není k dispozici žádný soubor obnovení k načtení. Použijte Soubor -> Otevřít pro přímé načtení souboru."
       IDS_MENU_ALL_TEMPLATES          "&Všechny šablony"
+      IDS_TYPE_TEXT                   "Text"
+      IDS_TYPE_FILES                  "Soubory %s"
       IDS_TEXT_INCOMPLETE             "Tento soubor obsahuje data, která RichEditor nedokáže uchovat jako text. Byl otevřen pouze ke čtení, aby se nemohl poškodit."
       IDS_ENCODING_PROMPT             "Text obsahuje znaky, které nelze uložit v kódování tohoto souboru (%s).\n\nUložit soubor v kódování UTF-8? Pokud zvolíte Ne, soubor se neuloží."
       IDS_ENCODING_AUTOSAVE           "Automatické ukládání tohoto souboru je pozastaveno. Text obsahuje znaky, které nelze uložit v jeho kódování (%s). Uložte soubor ručně (Ctrl+S) a převeďte jej do UTF-8, nebo tyto znaky odstraňte."

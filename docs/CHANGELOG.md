@@ -24,6 +24,10 @@ Within each version, entries are in chronological (oldest-to-newest) order.
 - Fixed hidden files being impossible to save without administrator permissions, and a failed save of a new file leaving an empty file behind.
 - New **All Templates** submenu at the end of **Tools → Insert Template** and of the template picker (`Ctrl+Shift+T`): it holds the templates of every file type, so you can use, for example, a Markdown table in an SQL file. Template shortcuts still work only in the file type they belong to. In a file type without templates of its own, the picker now offers this submenu instead of just a message.
 - Fixed a possible crash when the templates of one file type used more than 32 categories.
+- File types can now be defined in `RichEditor.ini` or in an addon's `templates.ini`, with a name, extensions and, optionally, the types whose templates and shortcuts they borrow: for example SQL files that also use the Markdown templates. Markdown, Text and HTML are built in. Every type appears in the Open and Save As dialogs, even without templates of its own, and in Czech the dialogs now say "Soubory Markdown" instead of "Markdown Soubory".
+- **File → New** now offers an empty document of every file type instead of inserting the first template of the type.
+- Templates are listed directly under their file type when their category only repeats the type's name, as with the built-in Markdown templates: one menu level less.
+- Fixed template shortcuts shared by two file types working only in one of them; for example `Ctrl+1` did nothing in a Texy file while the Markdown templates also used it.
 
 ---
 

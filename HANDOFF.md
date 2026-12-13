@@ -12,13 +12,12 @@ principles in `PHILOSOPHY.md` stay as they are.
 
 ## 2. Order of work (2026-12-12)
 
-File safety (6.1 to 6.4) and the "All Templates" submenu (6.7) are done. The owner
-agreed to item 1; the rest is a proposal.
+File safety (6.1 to 6.4) and file types with "All Templates" (6.7) are done. The rest
+is a proposal.
 
-1. File type definitions: section 6.7. The owner needs them in daily use.
-2. MSVC build and tests on every push: section 6.5.
-3. A release: section 6.6.
-4. Found text and its context in the Find dialog, bead `re-5mv`.
+1. MSVC build and tests on every push: section 6.5.
+2. A release: section 6.6.
+3. Found text and its context in the Find dialog, bead `re-5mv`.
 
 The wrap ruler (bead `re-ai7`) stays planned, with no hurry.
 
@@ -150,50 +149,74 @@ tests. The tests need Windows, so they belong in a job on a Windows runner.
 
 Tried by hand on 2026-12-12 with Visual Studio 2022 Build Tools and the release
 options of `build_msvc.bat`: the program and the tests build, and all 30 tests pass.
-The tests additionally need `advapi32.lib`. The compiler reports warnings on 29 lines of older code (`re-yf9`).
+The tests additionally need `advapi32.lib`. The compiler reports warnings on 21 lines of older code (29 before 2026-12-13, when some old code was removed) (`re-yf9`).
 
 ### 6.6 Release (`re-17h`)
 
 v2.10.0 (2026-06-12) is the latest release. Commit `c0a2306` later fixed an MSVC
 startup crash. Whether the published MSVC download crashes has not been tested.
 
-### 6.7 File types and template sets (`re-wkh`, `re-8qe`)
+### 6.7 File types and template sets (`re-wkh`, `re-8qe`, `re-6nf`, closed)
 
-The owner edits SQL files that contain Markdown text and cannot use the Markdown
-templates there. Established from the code:
+The owner edits SQL files that contain Markdown text. Until 2026-12-13 a template
+belonged to one extension, its category doubled as the name of the file type, the
+file dialogs were built from template categories, and a shortcut shared by two file
+types worked only in the type registered first (measured: Ctrl+1 did nothing in a
+Texy file next to the built-in Markdown templates).
 
-- A template belongs to one file extension or to all files.
-- The filters in the Open and Save dialogs are derived from the installed
-  templates, plus text files and all files. That is why there are so few, and why
-  a type without a template cannot have a filter.
+Decided by the owner (2026-12-12 and 13):
 
-Decided by the owner (2026-12-12):
-
-- "All Templates" is the last item of the template menu and of the picker, so that
-  the templates of the current file type keep priority (`re-wkh`, done).
-- It is a bonus for exceptions. Shortcuts of other file types stay without effect,
-  like unassigned keys; otherwise file types would lose their meaning.
-- The habit, such as Markdown in every SQL file, belongs in file type definitions,
-  which also make the shortcuts work. They come next (`re-8qe`). The owner wants to
-  see the INI section on the SQL example before any code is written.
-
-The items of "All Templates" have their own command range
-(`ID_TOOLS_ALL_TEMPLATES_BASE`), and only that range may cross the file type. Not
-tested: how the menus are spoken.
-
-A first sketch of a definition, not yet approved:
+- A file type and a category are separate things. The type has a name and extensions
+  and decides which templates and shortcuts are available. A category is an optional
+  group inside one type and means nothing outside it.
+- "All Templates" is the last item of the template menu and of the picker, a bonus for
+  exceptions. Only its own command range (`ID_TOOLS_ALL_TEMPLATES_BASE`) crosses the
+  file type; shortcuts of unrelated types stay without effect, like unassigned keys.
+- The habit, such as Markdown in every SQL file, is a file type definition:
 
 ```ini
 [FileType1]
-Name=SQL Files
+Name=SQL
 Extensions=sql
-Templates=sql,md
+UseTemplatesFrom=Markdown
 ```
 
-One definition would then drive the dialog filters, the template menus and the
-shortcuts. Open: the key names, whether addons may define types, and which
-template wins when two sets use the same shortcut (proposed: the one listed
-first).
+- File, New creates an empty document of the chosen type. Addons may define types in
+  `templates.ini`; `RichEditor.ini` wins.
+
+How it works (`LoadFileTypes`, `g_DocTypes`), all covered by tests:
+
+- Markdown (`md`, `markdown`), Text and HTML are built in; a definition in
+  `RichEditor.ini` with the same name replaces one. An extension with templates but no
+  definition becomes a type named after the shared category of its templates, which
+  keeps the Texy pack unchanged, or `.ext`.
+- `GetTemplateRank` orders the templates for the current document: own type, borrowed
+  types as listed, templates for all files. A shortcut (`HIWORD(wParam) == 1`) goes to
+  the best-ranked template with that key (`FindShortcutTemplate`).
+- Unknown names, extensions in two types and duplicate definitions are reported in
+  the output pane.
+- Checked against the owner's real `RichEditor.ini` and Texy pack: four types, no
+  warnings, Ctrl+1 right in both Markdown and Texy files, Markdown templates directly
+  under Insert Template.
+
+GCC 13 with LTO crashed (internal compiler error in the dse and tailr passes) on a
+`std::vector` of records with `std::wstring` members. `DocType` therefore uses fixed
+arrays, like `TemplateInfo`. The same bug is behind the `optimize("O1")` on
+`LoadAddons`.
+
+The owner uses it with an SQL type that borrows from the Texy pack, which now defines
+its own "Texy!" type. Tested by the owner on 2026-12-13: works as intended. Not
+tested: the Open and Save As dialogs.
+
+The manuals explain the link between a template and its type with one example
+(`FileExtension` names an extension, which names a type, which other types may
+borrow). `TestManualExample` runs that example word for word.
+
+Idea, not planned: a template key `FileType=` that names the type directly, as
+`UseTemplatesFrom` does. Not added, because `FileExtension` must stay for existing
+INI files and packs, two keys for one thing need a rule for conflicts, and nobody
+needs it yet. Worth reconsidering if public addon packs show that extensions confuse
+template authors.
 
 ### 6.8 Project standards (`re-m84`)
 

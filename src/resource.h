@@ -203,14 +203,10 @@
 
 // Template system strings (2106-2124)
 #define IDS_BLANK_DOCUMENT              2106
-#define IDS_MARKDOWN_DOCUMENT           2108
-#define IDS_TEXT_DOCUMENT               2110
-#define IDS_HTML_DOCUMENT               2112
 #define IDS_NO_TEMPLATES                2114
 #define IDS_NO_TEMPLATES_FOR_FILETYPE   2116
 #define IDS_MENU_INSERT_TEMPLATE        2118
 #define IDS_MENU_NEW                    2120
-#define IDS_FILES                       2122
 #define IDS_TEXT_FILES                  2124
 
 // RichEdit library management strings (Phase 2.8: 2126-2130)
@@ -320,5 +316,7 @@
 
 // Template menu (2206)
 #define IDS_MENU_ALL_TEMPLATES          2206  // "All Templates" submenu, the last item of the template menus
+#define IDS_TYPE_TEXT                   2207  // Name of the built-in Text file type
+#define IDS_TYPE_FILES                  2208  // File dialog label of a file type (%s = its name)
 
 #endif // RESOURCE_H

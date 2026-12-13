@@ -106,9 +106,51 @@ Při psaní výrazů `script:` je třeba mít na paměti tři věci:
 
 ## Šablony
 
-Šablony vkládají textové bloky s proměnnými. Můžete je vložit z `Nástroje -> Vložit šablonu`, použít výběr šablon (`Ctrl+Shift+T`), nebo vytvořit nový dokument ze šablony v `Soubor -> Nový`.
+Šablony vkládají textové bloky s proměnnými. Můžete je vložit z `Nástroje -> Vložit šablonu` nebo pomocí výběru šablon (`Ctrl+Shift+T`).
 
 Nabídka i výběr šablon obsahují šablony, které patří k typu aktuálního souboru, a jen tam fungují jejich klávesové zkratky. Pro občasnou výjimku, například tabulku Markdown v souboru SQL, slouží poslední položka `Všechny šablony` se šablonami všech typů souborů, seskupenými podle typu.
+
+`Soubor -> Nový` vytvoří prázdný dokument zvoleného typu souboru, takže jsou hned k dispozici jeho šablony i přípona pro uložení.
+
+### Typy souborů
+
+Typ souboru má název a jednu nebo více přípon. Typ otevřeného dokumentu určuje, které šablony a klávesové zkratky se nabídnou, a každý typ se objeví v dialozích Otevřít a Uložit jako. Vestavěné jsou Markdown (`md`, `markdown`), Text (`txt`) a HTML (`html`, `htm`).
+
+**Jak šablona najde svůj typ souboru.** Šablona neuvádí název svého typu. Klíčem `FileExtension` uvádí příponu a patří k tomu typu souboru, který tuto příponu má. Šablona bez `FileExtension` nepatří k žádnému typu a funguje v každém souboru.
+
+Pokročilé: následující příklad v `RichEditor.ini` sleduje jednu šablonu až k dokumentům, ve kterých ji lze použít.
+
+```ini
+[Template1]
+Name=Table
+FileExtension=md
+Template=| Sloupec | Sloupec |\n|---|---|\n| %cursor% | |
+Shortcut=Ctrl+Shift+B
+
+[FileType1]
+Name=SQL
+Extensions=sql,ddl
+UseTemplatesFrom=Markdown
+```
+
+1. `FileExtension=md` přiřadí šablonu Table k vestavěnému typu Markdown, protože ten má příponu `md`. Šablona se proto nabízí v každém souboru `.md` i `.markdown`.
+2. `[FileType1]` definuje nový typ SQL pro soubory `.sql` a `.ddl`.
+3. `UseTemplatesFrom=Markdown` umožní souborům SQL používat i šablony Markdown. V souboru `.sql` se šablona Table nabízí v podnabídce Markdown a `Ctrl+Shift+B` ji vloží.
+4. V jakémkoli jiném souboru, například `.txt`, je šablona Table jen ve `Všechny šablony` a `Ctrl+Shift+B` nedělá nic.
+
+Klíče typu souboru:
+
+- `Name` (povinný): název v nabídkách, v dialozích a v `UseTemplatesFrom`. Klíče jako `Name.cs` ho překládají.
+- `Extensions`: seznam oddělený čárkami; první přípona se použije při uložení nového dokumentu tohoto typu.
+- `UseTemplatesFrom` (volitelný): seznam dalších typů oddělený čárkami, jejichž šablony se nabídnou také, včetně jejich klávesových zkratek. Vlastní šablony typu k němu patří vždy.
+
+Další pravidla:
+
+- Pokud má stejnou klávesovou zkratku více šablon, má přednost šablona vlastního typu dokumentu, pak převzaté typy v uvedeném pořadí, nakonec šablony pro všechny soubory.
+- Definice s názvem vestavěného typu ho nahradí, například pro přidání přípon k typu Markdown.
+- Přípona, kterou nemá žádný typ, funguje dál jako samostatný typ. Pokud mají všechny její šablony stejnou `Category`, stane se z ní název typu; jinak je názvem přípona, například `.rst`.
+- `Category` jen seskupuje šablony uvnitř jejich typu. Kategorie, která jen opakuje název svého typu, se nezobrazuje.
+- Chyby, například neznámý název v `UseTemplatesFrom` nebo přípona ve dvou typech, se vypíší do panelu výstupu.
 
 ### Proměnné šablon
 
@@ -143,6 +185,7 @@ addons/
 ```
 
 - Soubory INI doplňků používají stejný formát sekcí `[Filter1]`/`[Template1]` jako hlavní `RichEditor.ini`. Klíč `Count=` je volitelný; pokud chybí, sekce se načítají postupně.
+- Soubor `templates.ini` může také definovat typy souborů sekcemi `[FileType1]`. Typ definovaný v `RichEditor.ini` má přednost před stejnojmenným typem doplňku.
 - Adresáře doplňků se načítají v abecedním pořadí podle názvu.
 - Pokud doplněk definuje filtr nebo šablonu se stejným `Name=` jako existující položka, verze z doplňku ji přepíše (poslední načtený vyhrává). Přepsání se zaznamenává do panelu výstupu.
 - Příkazy filtrů z doplňků se spouštějí s adresářem doplňku jako pracovním adresářem, takže relativní cesty k přibaleným nástrojům fungují.
@@ -286,11 +329,21 @@ Každý `[TemplateN]` definuje jednu šablonu:
 
 - `Name`: název šablony.
 - `Description`: krátký popis.
-- `Category`: skupina v podnabídce (libovolný název).
+- `Category`: volitelná skupina uvnitř typu souboru šablony (libovolný název).
 - `Name.xx` / `Description.xx`: lokalizace (např. `Name.cs`).
-- `FileExtension` (výchozí prázdné): omezení na typ souboru; prázdné = všechny.
+- `FileExtension` (výchozí prázdné): přípona bez tečky typu souboru, ke kterému šablona patří; prázdné = každý soubor. Viz „Typy souborů“.
 - `Template`: text šablony; podporuje `\n`, `\t`, `\r`, `\\`.
 - `Shortcut` (výchozí prázdné): volitelná klávesová zkratka. Použijte formát jako `Ctrl+1`, `Ctrl+Shift+C` nebo `Alt+F2`. Názvy kláves se zapisují anglicky. Podporované názvy kláves: písmena A–Z, čísla 0–9, F1–F12 a klávesy jako `Enter` (potvrzení), `Space` (mezerník), `Tab` (tabulátor), `Backspace` (zpětné mazání), `Delete` (smazat), `Insert` (vložit), `Home` (začátek), `End` (konec), `PageUp`/`PageDown` (o stránku) a šipky. Zkratky v konfliktu s vestavěnými příkazy jsou ignorovány; pokud si nejste jistí názvy kláves, podívejte se na ukázky v `RichEditor.ini`.
+
+### [FileTypeN]
+
+Každý `[FileTypeN]` definuje jeden typ souboru; sekce se čtou od `[FileType1]`, dokud nechybí `Name=`. Mohou být i v souboru `templates.ini` doplňku.
+
+- `Name` (povinný): název v nabídkách, dialozích a v `UseTemplatesFrom`; `Name.xx` ho překládá.
+- `Extensions`: seznam přípon bez tečky oddělený čárkami; první se použije při ukládání.
+- `UseTemplatesFrom` (volitelný): seznam dalších typů oddělený čárkami, jejichž šablony a zkratky se nabídnou také.
+
+Příklad viz „Typy souborů“.
 
 ### [MRU]
 

@@ -106,9 +106,51 @@ Three things to keep in mind when writing `script:` expressions:
 
 ## Templates
 
-Templates insert snippets with variables. You can insert them from `Tools -> Insert Template`, use the template picker (`Ctrl+Shift+T`), or create new documents from templates under `File -> New`.
+Templates insert snippets with variables. You can insert them from `Tools -> Insert Template` or with the template picker (`Ctrl+Shift+T`).
 
 Both the menu and the picker offer the templates that belong to the type of the current file, and their shortcuts work only there. For the occasional exception, for example a Markdown table in an SQL file, the last item `All Templates` holds the templates of every file type, grouped by type.
+
+`File -> New` creates an empty document of a chosen file type, so that its templates and its extension for saving are ready at once.
+
+### File Types
+
+A file type has a name and one or more extensions. The type of the open document decides which templates and shortcuts are offered, and every type appears in the Open and Save As dialogs. Markdown (`md`, `markdown`), Text (`txt`) and HTML (`html`, `htm`) are built in.
+
+**How a template finds its file type.** A template does not name its type. It names an extension with `FileExtension`, and belongs to the file type that has this extension. A template without `FileExtension` belongs to no type and works in every file.
+
+Advanced: the following example in `RichEditor.ini` follows one template to the documents where it can be used.
+
+```ini
+[Template1]
+Name=Table
+FileExtension=md
+Template=| Column | Column |\n|---|---|\n| %cursor% | |
+Shortcut=Ctrl+Shift+B
+
+[FileType1]
+Name=SQL
+Extensions=sql,ddl
+UseTemplatesFrom=Markdown
+```
+
+1. `FileExtension=md` makes the Table template belong to the built-in Markdown type, because that type has the extension `md`. The template is therefore offered in every `.md` and `.markdown` file.
+2. `[FileType1]` defines a new type, SQL, for `.sql` and `.ddl` files.
+3. `UseTemplatesFrom=Markdown` lets SQL files also use the Markdown templates. In an `.sql` file, the Table template is offered under a Markdown submenu, and `Ctrl+Shift+B` inserts it.
+4. In any other file, such as `.txt`, the Table template is only under `All Templates`, and `Ctrl+Shift+B` does nothing.
+
+The keys of a file type:
+
+- `Name` (required): the name used in menus, in dialogs and in `UseTemplatesFrom`. `Name.cs` and similar keys translate it.
+- `Extensions`: a comma list; the first one is used when saving a new document of this type.
+- `UseTemplatesFrom` (optional): a comma list of other types whose templates, including their shortcuts, are offered too. The type's own templates always belong to it.
+
+More rules:
+
+- When several templates have the same shortcut, the one of the document's own type wins, then the borrowed types in the order listed, then templates for every file.
+- A definition with the name of a built-in type replaces it, for example to add extensions to Markdown.
+- An extension that no type has still works as a type of its own. If all its templates share one `Category`, that becomes the type's name; otherwise the extension does, for example `.rst`.
+- `Category` only groups templates within their type. A category that only repeats the name of its type is not shown.
+- Mistakes, such as an unknown name in `UseTemplatesFrom` or an extension in two types, are reported in the output pane.
 
 ### Template Variables
 
@@ -143,6 +185,7 @@ addons/
 ```
 
 - Addon INI files use the same `[Filter1]`/`[Template1]` section format as the main `RichEditor.ini`. The `Count=` key is optional; if omitted, sections are probed sequentially.
+- A `templates.ini` may also define file types with `[FileType1]` sections. A type defined in `RichEditor.ini` wins over an addon's type of the same name.
 - Addon directories are loaded alphabetically by name.
 - If an addon defines a filter or template with the same `Name=` as an existing one, the addon version overwrites it (last loaded wins). The override is logged to the output pane.
 - Filter commands from addons are executed with their addon directory as the working directory, so relative paths to bundled tools work.
@@ -284,11 +327,21 @@ Each `[TemplateN]` defines one template:
 
 - `Name`: template name.
 - `Description`: short help text.
-- `Category`: submenu grouping (user‑defined; can be any label).
+- `Category`: optional group within the template's file type (any label).
 - `Name.xx` / `Description.xx`: localized strings (for example, `Name.cs`).
-- `FileExtension` (default empty): limit to a file type; empty means all.
+- `FileExtension` (default empty): an extension, without the dot, of the file type the template belongs to; empty means every file. See "File Types".
 - `Template`: template text; supports `\n`, `\t`, `\r`, `\\`.
 - `Shortcut` (default empty): optional hotkey. Use the same format as `Ctrl+1`, `Ctrl+Shift+C`, or `Alt+F2`. Supported key names include letters A–Z, numbers 0–9, F1–F12, and special keys like `Enter`, `Space`, `Tab`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, and arrow keys. If a shortcut collides with built‑in commands, it is ignored; if unsure about key names, check the default template examples in `RichEditor.ini`.
+
+### [FileTypeN]
+
+Each `[FileTypeN]` defines one file type; the sections are read from `[FileType1]` until a `Name=` is missing. They may also be in an addon's `templates.ini`.
+
+- `Name` (required): name in menus, dialogs and `UseTemplatesFrom`; `Name.xx` translates it.
+- `Extensions`: comma list of extensions without the dot; the first one is used when saving.
+- `UseTemplatesFrom` (optional): comma list of other types whose templates and shortcuts are offered too.
+
+See "File Types" for an example.
 
 ### [MRU]
 

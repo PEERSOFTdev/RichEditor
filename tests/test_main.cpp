@@ -839,13 +839,15 @@ static void AddTestTemplates()
     AddTemplate(L"Select", L"Queries", L"sql");
     AddTemplate(L"Date", L"", L"");             // for every file type
     AddTemplate(L"Paragraph", L"Structure", L"MD");
+    LoadFileTypes(std::vector<INISource>());
 }
 
 static std::wstring AllTemplatesText()
 {
+    // .sql has no definition, so the shared category of its templates names it
     return Resource(IDS_MENU_ALL_TEMPLATES) + L">[" +
-           Resource(IDS_MARKDOWN_DOCUMENT) + L">[(Structure)|Heading|Table|Paragraph|-|List]|" +
-           L".sql>[(Queries)|Select]|-|Date]";
+           L"Markdown>[(Structure)|Heading|Table|Paragraph|-|List]|" +
+           L"Queries>[Select]|-|Date]";
 }
 
 static void CheckMenu(const std::wstring& actual, const std::wstring& expected, const std::string& what)
@@ -871,10 +873,11 @@ static void TestTemplateMenu()
     wcscpy(g_szCurrentFileExtension, L"sql");
     BuildTemplateMenu(hwnd);
     CheckMenu(MenuText(g_hTemplateMenu),
-              L"Queries>[Select]|-|Date|-|" + AllTemplatesText(), "SQL file");
+              L"Select|Date|-|" + AllTemplatesText(), "SQL file");
 
     // A file type without any template of its own
     g_Templates[TEMPLATE_DATE].szFileExtension[0] = L'x';
+    LoadFileTypes(std::vector<INISource>());
     wcscpy(g_szCurrentFileExtension, L"c");
     BuildTemplateMenu(hwnd);
     std::wstring text = MenuText(g_hTemplateMenu);
@@ -893,9 +896,10 @@ static void TestQuickTemplateList()
     AddTestTemplates();
     wcscpy(g_szCurrentFileExtension, L"sql");
     ShowTemplatePickerMenu(g_hWndMain);
-    CheckMenu(g_testPopupMenu, L"(Queries)|Select|-|Date|-|" + AllTemplatesText(), "SQL file");
+    CheckMenu(g_testPopupMenu, L"Select|Date|-|" + AllTemplatesText(), "SQL file");
 
     g_Templates[TEMPLATE_DATE].szFileExtension[0] = L'x';
+    LoadFileTypes(std::vector<INISource>());
     wcscpy(g_szCurrentFileExtension, L"c");
     g_testPopupMenu.clear();
     ShowTemplatePickerMenu(g_hWndMain);
@@ -934,6 +938,200 @@ static void TestManyTemplateCategories()
     wcscpy(g_szCurrentFileExtension, L"md");
     ShowTemplatePickerMenu(g_hWndMain);
     Check(g_testPopupMenu.find(L"|T39|") != std::wstring::npos, "the last template is missing");
+    g_nTemplateCount = 0;
+}
+
+// File types from a main INI and one addon, as LoadAddons passes them
+static void LoadTestFileTypes(LPCWSTR mainIni, LPCWSTR addonIni)
+{
+    std::vector<INISource> sources(addonIni ? 2 : 1);
+    sources[0].pszData = mainIni;
+    sources[0].szSourceDir[0] = L'\0';
+    if (addonIni) {
+        sources[1].pszData = addonIni;
+        wcscpy(sources[1].szSourceDir, L"addon");
+    }
+    LoadFileTypes(sources);
+}
+
+static std::wstring OutputPaneText()
+{
+    std::wstring text(GetWindowTextLengthW(g_hWndOutputPane) + 1, L'\0');
+    text.resize(GetWindowTextW(g_hWndOutputPane, &text[0], (int)text.size()));
+    return text;
+}
+
+static void TestFileTypeDefinitions()
+{
+    WCHAR lang[16];
+    GetSystemLanguageCode(lang, 16);
+    std::wstring translated = L"Name." + std::wstring(lang, 2) + L"=Dotazy\r\n";
+    std::wstring mainIni =
+        L"[FileType1]\r\nName=SQL\r\n" + translated +
+        L"Extensions=sql, .ddl\r\nUseTemplatesFrom=Markdown, Unknown\r\n"
+        L"[FileType2]\r\nName=Markdown\r\nExtensions=md,mdx\r\n"   // replaces the built-in one
+        L"[FileType3]\r\nName=Plain\r\nExtensions=txt\r\n";        // txt belongs to Text
+    LPCWSTR addonIni =
+        L"[FileType1]\r\nName=SQL\r\nExtensions=psql\r\n"           // RichEditor.ini wins
+        L"[FileType2]\r\nName=Texy\r\nExtensions=texy\r\n";
+    SetWindowTextW(g_hWndOutputPane, L"");
+    g_nTemplateCount = 0;
+    LoadTestFileTypes(mainIni.c_str(), addonIni);
+
+    int sql = FindDocTypeByName(L"sql");
+    Check(sql >= 0 && wcscmp(g_DocTypes[sql].szExtensions, L"sql;ddl") == 0, "the SQL extensions are wrong");
+    Check(sql >= 0 && wcscmp(g_DocTypes[sql].szDisplayName, L"Dotazy") == 0, "the translated name was not used");
+    Check(FindDocTypeOfExtension(L"mdx") == FindDocTypeByName(L"Markdown") && FindDocTypeOfExtension(L"markdown") < 0,
+          "Markdown was not redefined");
+    Check(FindDocTypeOfExtension(L"psql") < 0 && FindDocTypeOfExtension(L"texy") >= 0, "the addon types are wrong");
+    int plain = FindDocTypeByName(L"Plain");
+    Check(plain >= 0 && g_DocTypes[plain].szExtensions[0] == L'\0', "an extension belongs to two types");
+
+    std::wstring log = OutputPaneText();
+    Check(log.find(L"\"Unknown\"") != std::wstring::npos, "an unknown type name was not reported");
+    Check(log.find(L"extension txt") != std::wstring::npos, "an extension in two types was not reported");
+    Check(log.find(L"\"SQL\" is defined twice") != std::wstring::npos, "a duplicate definition was not reported");
+}
+
+static void TestBorrowedTemplates()
+{
+    AddTestTemplates();
+    AddTemplate(L"Join", L"", L"sql");
+    LoadTestFileTypes(L"[FileType1]\r\nName=SQL\r\nExtensions=sql\r\nUseTemplatesFrom=Markdown\r\n", NULL);
+    wcscpy(g_szCurrentFileExtension, L"sql");
+    ShowTemplatePickerMenu(g_hWndMain);
+    // Own templates, then the borrowed ones under their type, then those for all files
+    std::wstring expected = L"(Queries)|Select|-|Join|-|(Markdown)|(Structure)|Heading|Table|Paragraph|-|List|-|Date|-|";
+    CheckMenu(g_testPopupMenu.substr(0, expected.size()), expected, "SQL file that borrows Markdown");
+    g_nTemplateCount = 0;
+}
+
+static void TestShortcutOfSeveralTypes()
+{
+    // Ctrl+1 in Markdown, Texy and SQL, as in the built-in templates and the Texy pack
+    g_nTemplateCount = 0;
+    AddTemplate(L"MdHeading", L"", L"md");
+    AddTemplate(L"TexyHeading", L"", L"texy");
+    AddTemplate(L"SqlHeading", L"", L"sql");
+    AddTemplate(L"PlainHeading", L"", L"txt");
+    for (int i = 0; i < 4; i++) {
+        g_Templates[i].wVirtualKey = '1';
+        g_Templates[i].fModifiers = FCONTROL | FVIRTKEY;
+    }
+    LoadTestFileTypes(L"[FileType1]\r\nName=SQL\r\nExtensions=sql\r\nUseTemplatesFrom=Markdown\r\n"
+                      L"[FileType2]\r\nName=Notes\r\nExtensions=notes\r\nUseTemplatesFrom=Markdown\r\n", NULL);
+    const struct { LPCWSTR extension; LPCWSTR expected; } cases[] = {
+        { L"md", L"<MdHeading>" }, { L"texy", L"<TexyHeading>" },
+        { L"sql", L"<SqlHeading>" },     // its own template wins over the borrowed one
+        { L"notes", L"<MdHeading>" },    // only borrowed
+        { L"c", L"" },                   // no type at all
+    };
+    for (size_t c = 0; c < _countof(cases); c++) {
+        SetWindowTextW(g_hWndEdit, L"");
+        wcscpy(g_szCurrentFileExtension, cases[c].extension);
+        // As the shortcut table sends it: the command of the first template with the key
+        WndProc(g_hWndMain, WM_COMMAND, MAKEWPARAM(ID_TOOLS_TEMPLATE_BASE, 1), 0);
+        char* ext = UTF16ToUTF8(cases[c].extension);
+        Check(EditorText() == cases[c].expected, std::string("Ctrl+1 inserted the wrong template in a .") + ext + " file");
+        free(ext);
+    }
+    g_nTemplateCount = 0;
+}
+
+static void TestFileDialogFilter()
+{
+    g_nTemplateCount = 0;
+    AddTemplate(L"Heading", L"Texy!", L"texy");
+    LoadTestFileTypes(L"[FileType1]\r\nName=SQL\r\nExtensions=sql,ddl\r\n", NULL);
+    std::wstring filter = BuildFileDialogFilter(TRUE);
+    std::replace(filter.begin(), filter.end(), L'\0', L'|');
+    std::wstring type = Resource(IDS_TYPE_FILES);
+    std::wstring sql = type.replace(type.find(L"%s"), 2, L"SQL");
+    Check(filter.find(L"|" + sql + L" (*.sql;*.ddl)|*.sql;*.ddl|") != std::wstring::npos, "a type without templates is missing");
+    Check(filter.find(L"(*.md;*.markdown;*.txt;*.html;*.htm;*.sql;*.ddl;*.texy)") != std::wstring::npos,
+          "All Supported Types is incomplete");
+    Check(filter.find(L"Texy! (*.texy)") != std::wstring::npos || filter.find(L"Texy!") != std::wstring::npos,
+          "the Texy pack lost its name");
+    Check(filter.find(Resource(IDS_TEXT_FILES) + L" (*.txt)|*.txt|") != std::wstring::npos, "Text Files changed");
+    // The second zero at the end is the terminator of the string itself
+    Check(filter.size() >= 5 && filter.substr(filter.size() - 5) == L"|*.*|", "All Files is not the last entry");
+    g_nTemplateCount = 0;
+}
+
+static void TestNewDocumentOfType()
+{
+    HWND hwnd = CreateWindowExW(0, L"STATIC", L"", WS_OVERLAPPED, 0, 0, 0, 0, NULL,
+                                LoadMenuW(GetModuleHandle(NULL), MAKEINTRESOURCEW(IDR_MENU_MAIN)), NULL, NULL);
+    g_nTemplateCount = 0;
+    LoadTestFileTypes(L"[FileType1]\r\nName=SQL\r\nExtensions=sql,ddl\r\n", NULL);
+    BuildFileNewMenu(hwnd);
+    std::wstring menu = MenuText(GetSubMenu(GetMenu(hwnd), 0));
+    Check(menu.find(L"|-|Markdown|HTML|SQL]") != std::wstring::npos, "File, New does not offer every type except Text");
+    DestroyWindow(hwnd);
+
+    SetWindowTextW(g_hWndEdit, L"text");
+    g_bModified = TRUE;
+    g_testAnswer = IDCANCEL;
+    WndProc(g_hWndMain, WM_COMMAND, ID_FILE_NEW_TEMPLATE_BASE + FindDocTypeByName(L"SQL"), 0);
+    Check(EditorText() == L"text" && wcscmp(g_szCurrentFileExtension, L"sql") != 0, "Cancel did not keep the document");
+    g_testAnswer = IDNO;
+    WndProc(g_hWndMain, WM_COMMAND, ID_FILE_NEW_TEMPLATE_BASE + FindDocTypeByName(L"SQL"), 0);
+    Check(EditorText().empty() && !g_bModified, "the new document is not empty");
+    Check(wcscmp(g_szCurrentFileExtension, L"sql") == 0, "the new document is not an SQL document");
+}
+
+// The example in the File Types section of both user manuals, word for word,
+// so that the manuals cannot drift away from the program
+static void TestManualExample()
+{
+    LPCWSTR ini =
+        L"[Template1]\r\nName=Table\r\nFileExtension=md\r\n"
+        L"Template=| Column | Column |\\n|---|---|\\n| %cursor% | |\r\nShortcut=Ctrl+Shift+B\r\n\r\n"
+        L"[FileType1]\r\nName=SQL\r\nExtensions=sql,ddl\r\nUseTemplatesFrom=Markdown\r\n";
+    std::vector<INISource> sources(1);
+    sources[0].pszData = ini;
+    sources[0].szSourceDir[0] = L'\0';
+    LoadTemplates(sources);
+    LoadFileTypes(sources);
+    Check(g_nTemplateCount == 1 && g_Templates[0].wVirtualKey == 'B', "the example template did not load");
+
+    const struct { LPCWSTR extension; BOOL offered; } cases[] = {
+        { L"md", TRUE }, { L"markdown", TRUE },      // step 1
+        { L"sql", TRUE }, { L"ddl", TRUE },          // steps 2 and 3
+        { L"txt", FALSE },                           // step 4
+    };
+    for (size_t c = 0; c < _countof(cases); c++) {
+        SetWindowTextW(g_hWndEdit, L"");
+        wcscpy(g_szCurrentFileExtension, cases[c].extension);
+        WndProc(g_hWndMain, WM_COMMAND, MAKEWPARAM(ID_TOOLS_TEMPLATE_BASE, 1), 0);
+        ShowTemplatePickerMenu(g_hWndMain);
+        std::wstring beforeAll = g_testPopupMenu.substr(0, g_testPopupMenu.find(Resource(IDS_MENU_ALL_TEMPLATES)));
+        char* ext = UTF16ToUTF8(cases[c].extension);
+        Check(EditorText().empty() != (cases[c].offered != FALSE), std::string("the shortcut is wrong in .") + ext);
+        Check((beforeAll.find(L"Table") != std::wstring::npos) == (cases[c].offered != FALSE),
+              std::string("the menu is wrong in .") + ext);
+        Check(g_testPopupMenu.find(L"Table") != std::wstring::npos, std::string("All Templates lacks it in .") + ext);
+        free(ext);
+    }
+    wcscpy(g_szCurrentFileExtension, L"sql");
+    ShowTemplatePickerMenu(g_hWndMain);
+    Check(g_testPopupMenu.find(L"(Markdown)|Table") == 0, "in an SQL file the template is not under Markdown");
+    g_nTemplateCount = 0;
+}
+
+static void TestCategoryNamedLikeItsType()
+{
+    // The built-in templates all have Category=Markdown
+    g_nTemplateCount = 0;
+    AddTemplate(L"Heading", L"Markdown", L"md");
+    AddTemplate(L"Bold", L"markdown", L"md");
+    AddTemplate(L"Rule", L"Markdown", L"rst");   // a category that is the name of another type
+    LoadFileTypes(std::vector<INISource>());
+    wcscpy(g_szCurrentFileExtension, L"md");
+    ShowTemplatePickerMenu(g_hWndMain);
+    Check(g_testPopupMenu.find(L"Heading|Bold|-|") == 0, "a category that repeats the type name is still shown");
+    Check(FindDocTypeByName(L".rst") >= 0 && FindDocTypeOfExtension(L"md") == FindDocTypeByName(L"Markdown"),
+          "a category replaced a built-in type");
     g_nTemplateCount = 0;
 }
 
@@ -984,6 +1182,13 @@ static const TestCase kTests[] = {
     { "quick template list ends with all templates",     TestQuickTemplateList,        NULL },
     { "only that submenu crosses the file type",         TestTemplateFileTypeBoundary, NULL },
     { "many template categories are all listed",         TestManyTemplateCategories,   NULL },
+    { "file types are defined and checked",              TestFileTypeDefinitions,      NULL },
+    { "a type uses the templates it borrows",            TestBorrowedTemplates,        NULL },
+    { "a shared shortcut means the best fitting template", TestShortcutOfSeveralTypes, NULL },
+    { "file dialogs list every type",                    TestFileDialogFilter,         NULL },
+    { "File, New creates an empty document of a type",   TestNewDocumentOfType,        NULL },
+    { "a category named like its type is left out",      TestCategoryNamedLikeItsType, NULL },
+    { "the file type example in the manuals is true",    TestManualExample,            NULL },
 };
 
 static void ResetEditor()
@@ -1038,7 +1243,10 @@ int wmain()
     g_bNoMRU = TRUE;  // the recent files list needs the real menu bar
     g_hWndMain = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, GetModuleHandle(NULL), NULL);
     if (!CreateDirectoryW(g_testDir.c_str(), NULL) || !g_hWndMain || !LoadRichEditLibrary() ||
-        !(g_hWndEdit = CreateRichEditControl(g_hWndMain))) {
+        !(g_hWndEdit = CreateRichEditControl(g_hWndMain)) ||
+        // Where addon messages go; a child of the hidden window, so never seen
+        !(g_hWndOutputPane = CreateWindowExW(0, g_szRichEditClassName, L"", WS_CHILD | ES_MULTILINE,
+                                             0, 0, 0, 0, g_hWndMain, NULL, GetModuleHandle(NULL), NULL))) {
         printf("FAIL: could not prepare the test environment, error %lu\n", GetLastError());
         return 2;
     }
