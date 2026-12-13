@@ -135,7 +135,7 @@ The binary ships with English and Czech resources. Windows selects the UI langua
 ## Repository Notes
 
 - `src/main.cpp` contains most of the application logic.
-- `./run-tests` builds and runs the automated tests (needs MinGW-w64 and WSL or Windows).
+- `./run-tests` builds and runs the automated tests (needs MinGW-w64 and WSL or Windows). `./run-tests --build-only` and `./run-tests --run-only [EXE]` do one half each; `build_msvc.bat test` builds the tests with MSVC. Continuous integration runs both builds' tests on every push.
 - Project state and open questions: `HANDOFF.md`.
 - Agent/developer guidance: `AGENTS.md` and `docs/notes/AGENTS_APPENDIX.md`.
 

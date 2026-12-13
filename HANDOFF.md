@@ -32,8 +32,9 @@ The tests use a message-only window and replace the calls that open dialogs, tak
 focus, play sounds or start programs, so they do not disturb a screen reader.
 
 What they do not cover: the real main window, menus, dialogs, speech, the UAC
-prompt of an administrator save, the MSVC build (see 6.5), and any RichEdit version other than the
-system one (7.5, class `RICHEDIT50W`, at the time of writing).
+prompt of an administrator save, and any RichEdit version other than the system one
+(7.5, class `RICHEDIT50W`, at the time of writing). They run for both the MinGW and
+the MSVC build, locally and in continuous integration (6.5).
 
 ## 4. Facts established (2026-12-12)
 
@@ -144,12 +145,26 @@ tested.
 
 ### 6.5 Continuous integration (`re-vhd`)
 
-`.github/workflows/build.yml` builds MSVC only for version tags, and runs no
-tests. The tests need Windows, so they belong in a job on a Windows runner.
+`.github/workflows/build.yml`, since 2026-12-13 (before, MSVC was built only for
+version tags and no tests ran):
 
-Tried by hand on 2026-12-12 with Visual Studio 2022 Build Tools and the release
-options of `build_msvc.bat`: the program and the tests build, and all 30 tests pass.
-The tests additionally need `advapi32.lib`. The compiler reports warnings on 21 lines of older code (29 before 2026-12-13, when some old code was removed) (`re-yf9`).
+- `build-mingw` (Ubuntu 24.04, MinGW-w64 GCC 13 as in development) builds the program
+  and, with `./run-tests --build-only`, the tests.
+- `test-mingw` (Windows Server 2025) runs those tests with `./run-tests --run-only` in
+  Git Bash.
+- `build-msvc` (Windows Server 2025) builds the program, then the tests with
+  `build_msvc.bat test`, and runs them with `./run-tests --run-only msvc/tests.exe`.
+- `release` needs all three. Actions are pinned to release commits.
+
+`.gitattributes` keeps `run-tests` at LF and `*.bat` at CRLF; a Windows checkout
+would otherwise give bash a script with CR. Imitated on the owner's Windows on
+2026-12-13: a checkout with `core.autocrlf=true` by Git for Windows, both build
+commands in cmd, and both test runs in Git Bash, 42 of 42 each. Not verified: the run
+on GitHub itself, which happens only after a push; the runner images differ from that
+Windows (Server, long path setting, RichEdit version).
+
+The MSVC compiler reports warnings on 21 lines of older code (`re-yf9`); they do not
+fail the build.
 
 ### 6.6 Release (`re-17h`)
 
@@ -220,9 +235,10 @@ template authors.
 
 ### 6.8 Project standards (`re-m84`)
 
-Present: `AGENTS.md`, `README.md`, `LICENSE`, this file, beads and `run-tests`.
-Missing: `.gitattributes`, `LEGAL.md` and a release script. Two tracked files have
-mixed line endings, so adding `.gitattributes` will touch them.
+Present: `AGENTS.md`, `README.md`, `LICENSE`, this file, beads, `run-tests` and a CI
+workflow that runs it. `.gitattributes` covers only `run-tests`, `*.sh` and `*.bat`
+so far (6.5). Missing: rules for all other files, `LEGAL.md` and a release script. Two
+tracked files have mixed line endings, so `* text=auto` will touch them.
 
 ### 6.9 Characters changed by the edit control (`re-2ab`)
 

@@ -1,0 +1,9 @@
+# Git owns line endings. Only the files whose line endings matter are listed
+# here for now; the rest follows in bead re-m84 (HANDOFF 6.8).
+
+# Bash fails at run time on \r, also in Git Bash on Windows.
+run-tests text eol=lf
+*.sh text eol=lf
+
+# cmd.exe can misparse batch files with LF only.
+*.bat text eol=crlf

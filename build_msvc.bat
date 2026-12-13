@@ -13,6 +13,8 @@ REM
 REM Usage:
 REM   build_msvc.bat          - Build optimized release version
 REM   build_msvc.bat debug    - Build debug version with symbols
+REM   build_msvc.bat test     - Build the automated tests as msvc\tests.exe;
+REM                             run them with: bash run-tests --run-only msvc/tests.exe
 REM   build_msvc.bat clean    - Clean build artifacts
 REM
 REM Output:
@@ -23,6 +25,7 @@ REM
 REM Parse command-line arguments
 set BUILD_TYPE=release
 if "%1"=="debug" set BUILD_TYPE=debug
+if "%1"=="test" set BUILD_TYPE=test
 if "%1"=="clean" goto :clean
 
 REM Ensure msvc directory exists
@@ -138,6 +141,7 @@ REM ============================================================================
 
 if /i "%BUILD_TYPE%"=="debug" goto :config_debug
 if /i "%BUILD_TYPE%"=="release" goto :config_release
+if /i "%BUILD_TYPE%"=="test" goto :config_release
 echo ERROR: Unknown BUILD_TYPE: %BUILD_TYPE%
 exit /b 1
 
@@ -172,6 +176,8 @@ if errorlevel 1 (
     echo ERROR: Resource compilation failed.
     exit /b 1
 )
+
+if /i "%BUILD_TYPE%"=="test" goto :build_tests
 
 REM ============================================================================
 REM Compile and Link
@@ -221,6 +227,26 @@ if exist RichEditor.exe (
 goto :eof
 
 REM ============================================================================
+REM Tests: the release options, so that the tests check what users get; a
+REM console program, and advapi32 for the permission checks of the tests
+REM ============================================================================
+:build_tests
+echo.
+echo Compiling tests...
+cl.exe /nologo %CFLAGS% /c tests\test_main.cpp /Fo:msvc\tests.obj
+if errorlevel 1 (
+    echo ERROR: Compilation of the tests failed.
+    exit /b 1
+)
+link.exe /nologo /LTCG /SUBSYSTEM:CONSOLE /STACK:8388608 msvc\tests.obj msvc\resource.res %LIBS% advapi32.lib /OUT:msvc\tests.exe
+if errorlevel 1 (
+    echo ERROR: Linking the tests failed.
+    exit /b 1
+)
+echo Build complete: msvc\tests.exe
+goto :eof
+
+REM ============================================================================
 REM Clean Target
 REM ============================================================================
 :clean
@@ -232,5 +258,7 @@ if exist msvc\RichEditor_dbg.exe del msvc\RichEditor_dbg.exe
 if exist msvc\RichEditor.pdb del msvc\RichEditor.pdb
 if exist msvc\RichEditor_dbg.pdb del msvc\RichEditor_dbg.pdb
 if exist msvc\vc*.pdb del msvc\vc*.pdb
+if exist msvc\tests.obj del msvc\tests.obj
+if exist msvc\tests.exe del msvc\tests.exe
 echo Clean complete.
 goto :eof

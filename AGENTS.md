@@ -152,6 +152,9 @@ This is the concise, current guide for contributors and AI agents. The detailed 
 
 ## Tests
 
+- Continuous integration runs the same script on every push: built on Linux, run on Windows,
+  and built and run again with MSVC (`build_msvc.bat test`, then
+  `./run-tests --run-only msvc/tests.exe`). See `HANDOFF.md` 6.5.
 - `./run-tests` must pass before a change is called done. It checks the exact number of tests and
   of known bugs; update `EXPECTED` and `KNOWN` in it when either changes.
 - Tests live in `tests/test_main.cpp`, which includes `src/main.cpp` unmodified. A new call that

@@ -65,8 +65,12 @@ That's it! The script will:
 ```cmd
 build_msvc.bat          :: Build release (size-optimized)
 build_msvc.bat debug    :: Build debug version with symbols
+build_msvc.bat test     :: Build the automated tests as msvc\tests.exe
 build_msvc.bat clean    :: Clean build artifacts
 ```
+
+Run the tests built by `build_msvc.bat test` from Git Bash with
+`./run-tests --run-only msvc/tests.exe`; it checks the exact number of tests.
 
 ### Expected Output
 
