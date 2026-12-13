@@ -160,17 +160,37 @@ version tags and no tests ran):
 `.gitattributes` keeps `run-tests` at LF and `*.bat` at CRLF; a Windows checkout
 would otherwise give bash a script with CR. Imitated on the owner's Windows on
 2026-12-13: a checkout with `core.autocrlf=true` by Git for Windows, both build
-commands in cmd, and both test runs in Git Bash, 42 of 42 each. Not verified: the run
-on GitHub itself, which happens only after a push; the runner images differ from that
-Windows (Server, long path setting, RichEdit version).
+commands in cmd, and both test runs in Git Bash, 42 of 42 each.
+
+First run on GitHub (run 49112813618, commit `df8b70d`, 2026-12-13): all jobs passed,
+42 of 42 tests in both the MinGW and the MSVC job; the release job was skipped as
+intended. The runners have RichEdit 7.5 and long paths enabled, so the long path test
+ran in full. The MinGW program built there has the same stripped size as locally
+(375,808 bytes).
+
+GitHub warns that the v4 actions target Node.js 20, which it now replaces with Node.js
+24 (`re-aia`); the newer major versions of the actions avoid that.
 
 The MSVC compiler reports warnings on 21 lines of older code (`re-yf9`); they do not
 fail the build.
 
 ### 6.6 Release (`re-17h`)
 
-v2.10.0 (2026-06-12) is the latest release. Commit `c0a2306` later fixed an MSVC
-startup crash. Whether the published MSVC download crashes has not been tested.
+v2.10.0 (2026-06-12) is the latest release. The owner wants v2.11 soon, with bug
+fixes but no new features first.
+
+The MSVC startup crash that `c0a2306` fixed was never released. Measured on
+2026-12-13 by starting each build hidden, with crash dialogs off, for 5 seconds: the
+published v2.10.0 MSVC and MinGW downloads and the current MSVC build from CI all ran
+normally; the MSVC build of `ec7d78b`, the commit just before the fix, ended with
+`0xC000041D`. The stack use that overflowed grew after v2.10.0, with the commits of
+June and July. Decided by the owner: the changelog keeps its entry for `c0a2306`, as
+for every change, but release notes do not mention it.
+
+Starting a build hidden is not enough to keep it away from the user: NVDA announced
+the window and it briefly took focus, probably through `SetFocus` during startup. A
+future check of a real build should run it on a separate desktop (`CreateDesktop`
+and `STARTUPINFO.lpDesktop`), and only after asking the owner.
 
 ### 6.7 File types and template sets (`re-wkh`, `re-8qe`, `re-6nf`, closed)
 
