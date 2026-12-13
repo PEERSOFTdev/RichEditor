@@ -1,6 +1,6 @@
 # RichEditor
 
-RichEditor je lehký, plně přístupný textový editor pro Windows, postavený na komponentě Win32 RichEdit. Pracuje s prostým textem v kódování UTF-8.
+RichEditor je lehký, plně přístupný textový editor pro Windows, postavený na komponentě Win32 RichEdit. Pracuje s prostým textem v kódování UTF-8 a soubory v UTF-16 nebo v kódování Windows ukládá v jejich původním kódování.
 
 ## Uživatelská příručka
 

@@ -137,8 +137,8 @@ jobs:
 
             | Build | Best for | Notes |
             |-------|----------|-------|
-            | **RichEditor-${{ steps.version.outputs.tag }}-mingw.zip** | Most users | Cross-compiled with GCC/MinGW. Slightly larger binary (~340 KB). |
-            | **RichEditor-${{ steps.version.outputs.tag }}-msvc.zip** | Smallest size | Built with Microsoft Visual C++. Smaller binary (~295 KB). |
+            | **RichEditor-${{ steps.version.outputs.tag }}-mingw.zip** | Most users | Cross-compiled with GCC/MinGW. Slightly larger binary. |
+            | **RichEditor-${{ steps.version.outputs.tag }}-msvc.zip** | Smallest size | Built with Microsoft Visual C++. Smaller binary. |
 
             Both builds are **functionally identical** — same features, same UI, same accessibility support. Both are fully static with no DLL dependencies. Choose either one.
 

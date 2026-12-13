@@ -232,7 +232,8 @@ Example of a bad entry (too technical):
 
 ### How version boundaries are identified
 
-There are no git tags in this repository. Version boundaries are found by inspecting
+Releases since v2.9.0 have Git tags (`v2.9.0`, `v2.10.0`, ...); a pushed `vX.Y.Z` tag also
+makes the workflow publish the release. Older version boundaries are found by inspecting
 `FILEVERSION` in `src/resource.rc` across the commit history:
 
 ```bash
