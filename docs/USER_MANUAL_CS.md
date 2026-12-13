@@ -68,7 +68,9 @@ Automatické ukládání běží v intervalu (výchozí 1 minuta) a při přepnu
 
 Při vypnutí nebo restartu systému Windows RichEditor uloží neuloženou práci do souboru obnovení a při příštím spuštění jej načte. Obnovené soubory mají v titulku `[Obnoveno]`.
 
-Pokud soubor obnovení při spuštění není dostupný (například pokud je editor přenosná aplikace používaná na jiném počítači), zobrazí se upozornění s cestou a odkaz do INI se zachová pro příští spuštění. Jakmile je umístění dostupné, lze soubor otevřít ručně přes **Soubor → Otevřít soubor obnovení**.
+Pokud soubor obnovení při spuštění není dostupný (například pokud je editor přenosná aplikace naposledy používaná na jiném počítači nebo je soubor na odpojené jednotce), RichEditor zobrazí jeho úplnou cestu a zeptá se, zda to zkusit znovu při příštím spuštění. Odpovědí Ne ho přestane hledat; samotný soubor se nesmaže. Jakmile je umístění dostupné, lze soubor otevřít také ručně přes **Soubor → Otevřít soubor obnovení**.
+
+Pokud byl soubor obnovení smazán a jeho složka stále existuje, už není co obnovit: RichEditor jednou zobrazí jeho úplnou cestu a přestane ho hledat.
 
 **Soubor → Otevřít soubor obnovení** zobrazuje všechny soubory obnovení nalezené ve složce obnovy. Vybraný soubor se otevře se stejným stavem `[Obnoveno]` jako při automatické obnově — `Ctrl+S` otevře dialog Uložit jako, protože původní cesta není pro takto otevřené soubory známa. Položka **Smazat všechny soubory obnovení** v dolní části podnabídky trvale odstraní všechny soubory ze složky obnovy.
 

@@ -234,3 +234,22 @@ U+FFFF. Opening and saving a file changes these without a message:
 
 Open: whether to protect such files, warn, or accept it. Read-only mode would be
 harsh for a text with a single such character.
+
+### 6.10 A recovery file that is gone (`re-r4w`, closed)
+
+Reported by the owner on 2026-12-13: a warning about a missing recovery file at every
+start. The folder of the file existed; the file did not. Since `4c44e2e` the INI entry
+was kept whenever the file could not be opened, meant for a portable editor whose
+recovery folder is on another computer, so a deleted file was reported forever. The
+only menu command that clears entries is greyed out when the recovery folder is empty.
+
+Decided by the owner: users must not lose access to a recovery file, and every message
+names its full path. `ReportMissingResumeFile` uses the error of `GetFileAttributes`:
+
+- `ERROR_FILE_NOT_FOUND`, the folder is there: the file was deleted. One message, then
+  the entry is removed.
+- Any other error, such as a missing folder or drive: the user is asked whether to try
+  again at the next start. No removes the entry, never the file.
+
+Tested with both real error codes. Not tested: the startup path in `wWinMain` itself,
+which only passes the error on.

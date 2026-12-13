@@ -68,7 +68,9 @@ Autosave runs on a timer (default: 1 minute) and when you switch to another appl
 
 If Windows shuts down or restarts, RichEditor saves unsaved work to a recovery file and restores it on the next launch. Recovered files show `[Resumed]` in the title bar.
 
-If the recovery file cannot be reached at startup (for example, if the editor is a portable app that was last used on a different machine), a warning is shown with the path and the recovery pointer is kept for the next launch. Once the location is accessible, use **File → Open Resume File** to open it manually.
+If the recovery file cannot be reached at startup (for example, if the editor is a portable app that was last used on a different machine, or the file is on an unplugged drive), RichEditor shows its full path and asks whether to try again at the next start. Answer No to stop looking for it; the file itself is not deleted. Once the location is accessible, you can also use **File → Open Resume File** to open it manually.
+
+If the recovery file was deleted while its folder is still there, there is nothing left to recover: RichEditor shows its full path once and stops looking for it.
 
 **File → Open Resume File** lists all recovery files found in the recovery folder. Selecting one opens it with the same `[Resumed]` state as automatic recovery — `Ctrl+S` opens a Save As dialog since the original path is not known for files opened this way. The **Delete all resume files** entry at the bottom of the submenu permanently removes all files in the recovery folder.
 

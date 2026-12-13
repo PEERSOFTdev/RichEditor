@@ -297,7 +297,7 @@
 
 // Session recovery strings (2193-2197)
 #define IDS_RESUME_UNAVAIL_TITLE        2193  // "Session Recovery" dialog title
-#define IDS_RESUME_UNAVAIL_MSG          2194  // Warning when registered resume file is unreachable
+#define IDS_RESUME_UNAVAIL_MSG          2194  // Registered resume file is unreachable: keep looking? (Yes/No)
 #define IDS_MENU_OPENRESUME             2195  // "Open Resume File" menu label (for grayed state)
 #define IDS_OPENRESUME_CLEAR            2196  // "Delete all resume files" submenu item
 #define IDS_RESUME_TEMPDIR_FAIL         2197  // Error when recovery folder cannot be created/accessed
@@ -318,5 +318,6 @@
 #define IDS_MENU_ALL_TEMPLATES          2206  // "All Templates" submenu, the last item of the template menus
 #define IDS_TYPE_TEXT                   2207  // Name of the built-in Text file type
 #define IDS_TYPE_FILES                  2208  // File dialog label of a file type (%s = its name)
+#define IDS_RESUME_GONE_MSG             2209  // Registered resume file was deleted; the entry is removed
 
 #endif // RESOURCE_H

@@ -791,6 +791,7 @@ static void SetReadOnly(BOOL bReadOnly);
 static void SetDocumentEncoding(UINT uEncoding, BOOL bTextIncomplete = FALSE);
 static void GetEncodingName(UINT uEncoding, LPWSTR pszName, int cchName);
 static UINT ReadResumeEncodingFromINI();
+static void ReportMissingResumeFile(LPCWSTR pszResumeFile, DWORD dwError);
 void StartAutosaveTimer(HWND hwnd);
 void FlashStatusBarMessage(LPCWSTR pszText, UINT durationMs);
 void LoadMRU();
@@ -1161,17 +1162,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE /* hPrevInstance */,
                 // The file stays on disk until the user saves or discards it.
                 ClearResumeFromINI();
             } else {
-                // The registered resume file cannot be reached (e.g. stored on
-                // another machine's temp folder, or a temporarily locked location).
-                // Warn the user and preserve the INI entry so the next launch can
-                // try again.  The user can also open it manually via
-                // File → Open Resume File once the location becomes available.
-                WCHAR szTitle[64], szMsg[EXTENDED_PATH_MAX + 512];
-                LoadStringResource(IDS_RESUME_UNAVAIL_TITLE, szTitle, 64);
-                FormatResWithPath(IDS_RESUME_UNAVAIL_MSG, szResumeFile,
-                                  szMsg, _countof(szMsg));
-                MessageBox(g_hWndMain, szMsg, szTitle, MB_OK | MB_ICONWARNING);
-                // INI entry intentionally preserved for the next launch.
+                ReportMissingResumeFile(szResumeFile, GetLastError());
             }
         }
     }
@@ -5186,6 +5177,28 @@ void WriteResumeToINI(const WCHAR* pszResumeFile, const WCHAR* pszOriginalPath)
     _snwprintf(szEncoding, 16, L"%u", g_uEncoding);
     WriteINIValue(szIniPath, L"Resume", L"Encoding", szEncoding);
     FlushIniCache();
+}
+
+//============================================================================
+// ReportMissingResumeFile - The recovery file registered in the INI is not there
+// dwError: why GetFileAttributes failed. ERROR_FILE_NOT_FOUND means that its
+// folder is there but the file was deleted, so the entry is removed after one
+// last message. Anything else, such as an unplugged drive or another computer's
+// folder, may come back: the user decides whether to keep looking. The file
+// itself is never deleted here.
+//============================================================================
+static void ReportMissingResumeFile(LPCWSTR pszResumeFile, DWORD dwError)
+{
+    BOOL bGone = (dwError == ERROR_FILE_NOT_FOUND);
+    WCHAR szTitle[64], szMsg[EXTENDED_PATH_MAX + 512];
+    LoadStringResource(IDS_RESUME_UNAVAIL_TITLE, szTitle, 64);
+    FormatResWithPath(bGone ? IDS_RESUME_GONE_MSG : IDS_RESUME_UNAVAIL_MSG, pszResumeFile,
+                      szMsg, _countof(szMsg));
+    int nAnswer = MessageBox(g_hWndMain, szMsg, szTitle,
+                             bGone ? (MB_OK | MB_ICONINFORMATION) : (MB_YESNO | MB_ICONWARNING));
+    if (bGone || nAnswer == IDNO) {
+        ClearResumeFromINI();
+    }
 }
 
 //============================================================================

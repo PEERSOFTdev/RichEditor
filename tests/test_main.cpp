@@ -1080,6 +1080,51 @@ static void TestNewDocumentOfType()
     Check(wcscmp(g_szCurrentFileExtension, L"sql") == 0, "the new document is not an SQL document");
 }
 
+// Registers a recovery file in the settings, as a Windows shutdown does, and
+// returns the error that the start of RichEditor sees for it
+static DWORD RegisterMissingResumeFile(const std::wstring& path)
+{
+    WriteResumeToINI(path.c_str(), L"");
+    return GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES ? GetLastError() : 0;
+}
+
+static BOOL ResumeEntryKept()
+{
+    std::vector<WCHAR> resumeFile(EXTENDED_PATH_MAX), original(EXTENDED_PATH_MAX);
+    return ReadResumeFromINI(&resumeFile[0], EXTENDED_PATH_MAX, &original[0], EXTENDED_PATH_MAX);
+}
+
+static void TestMissingResumeFile()
+{
+    WCHAR iniPath[EXTENDED_PATH_MAX];
+    GetINIFilePath(iniPath, EXTENDED_PATH_MAX);
+
+    // Deleted from a folder that is still there: told once with the full path, then forgotten
+    std::wstring gone = g_testDir + L"\\Untitled_resume.txt";
+    DWORD error = RegisterMissingResumeFile(gone);
+    Check(error == ERROR_FILE_NOT_FOUND, "test setup: unexpected error for a deleted file");
+    ReportMissingResumeFile(gone.c_str(), error);
+    Check(g_testDialogCount == 1 && g_testLastMessage.find(gone) != std::wstring::npos,
+          "the user was not told the full path of the deleted file");
+    Check(!ResumeEntryKept(), "the entry of a deleted file was kept");
+
+    // A folder that cannot be reached, as on an unplugged drive: the user decides
+    std::wstring away = g_testDir + L"\\unplugged\\Untitled_resume.txt";
+    error = RegisterMissingResumeFile(away);
+    Check(error != ERROR_FILE_NOT_FOUND, "test setup: an unreachable folder looks like a deleted file");
+    g_testAnswer = IDYES;
+    ReportMissingResumeFile(away.c_str(), error);
+    Check(g_testLastMessage.find(away) != std::wstring::npos, "the message does not show the full path");
+    Check(ResumeEntryKept(), "Yes did not keep looking for the file");
+    g_testAnswer = IDNO;
+    ReportMissingResumeFile(away.c_str(), error);
+    Check(!ResumeEntryKept(), "No did not stop looking for the file");
+
+    DeleteFileW(iniPath);
+    g_IniCache.data.clear();
+    g_IniCache.dirty = FALSE;
+}
+
 // The example in the File Types section of both user manuals, word for word,
 // so that the manuals cannot drift away from the program
 static void TestManualExample()
@@ -1189,6 +1234,7 @@ static const TestCase kTests[] = {
     { "File, New creates an empty document of a type",   TestNewDocumentOfType,        NULL },
     { "a category named like its type is left out",      TestCategoryNamedLikeItsType, NULL },
     { "the file type example in the manuals is true",    TestManualExample,            NULL },
+    { "a missing recovery file is not reported forever", TestMissingResumeFile,        NULL },
 };
 
 static void ResetEditor()
