@@ -186,8 +186,9 @@ architectural change adds its own entry at the end of `## Unreleased`.
   hash. `git blame` finds the commit. Older entries keep their hashes.
 - **Grouping:** tightly related commits (e.g. a feature + its follow-up fixes) should be
   consolidated into a single entry: extend the existing one while it is unreleased.
-- **Version header format:** `## vX.Y.Z (YYYY-MM-DD)` where the date is the date of the
-  first commit that belongs to that version.
+- **Version header format:** `## vX.Y.Z (YYYY-MM-DD)`. The date is the date of the
+  commit that changes `FILEVERSION` to `X,Y,0,0`, normally the release commit itself,
+  so in practice the release day; see "How version boundaries are identified".
 - **Unreleased header:** `## Unreleased` with no date.
 - **Only a human developer may release a version** (rename `## Unreleased` to
   `## vX.Y.Z (YYYY-MM-DD)` and open a fresh `## Unreleased` above it). Same rule as
@@ -232,38 +233,27 @@ Example of a bad entry (too technical):
 
 ### How version boundaries are identified
 
-Releases since v2.9.0 have Git tags (`v2.9.0`, `v2.10.0`, ...); a pushed `vX.Y.Z` tag also
-makes the workflow publish the release. Older version boundaries are found by inspecting
-`FILEVERSION` in `src/resource.rc` across the commit history:
+The commit that changes `FILEVERSION` in `src/resource.rc` to `X,Y,0,0` ends version
+X.Y.0: it and every commit before it, back to the previous such commit, belong to that
+section, and its commit date is the section date. Git knows these commits, so they are
+not kept in a table here, which drifted from the history. List them with:
 
 ```bash
-git log --oneline                                        # list all commits
-git show <hash>:src/resource.rc | grep FILEVERSION       # check version at a commit
+prev=""; for h in $(git log --reverse --format=%h -- src/resource.rc); do
+  v=$(git show $h:src/resource.rc | grep -m1 '^FILEVERSION' | tr -s ' ' | cut -d' ' -f2)
+  [ "$v" != "$prev" ] && echo "$v $h $(git log -1 --format=%ad --date=short $h)"; prev=$v
+done
 ```
 
-The first commit where `FILEVERSION` changes to `X,Y,0,0` is the start of that version's
-section; its commit date becomes the section date.
+Exceptions the history cannot tell: v1.0.0 is dated by the first commit (`1d06689`,
+2025-12-04), before the version resource existed; versions 2.2–2.5 were development
+phases shipped under the `2,1,0,0` label and are folded into the v2.1.0 section.
 
-Known boundaries (as of 2026-06-12):
-
-| Section    | Boundary commit | Date       | FILEVERSION |
-|------------|----------------|------------|-------------|
-| Unreleased | `1324cd6`      | 2026-06-12 | 2,10,0,0 (unreleased work) |
-| v2.10.0    | `1324cd6`      | 2026-06-12 | 2,10,0,0 |
-| v2.9.0     | `fbde613`      | 2026-03-05 | 2,9,0,0 |
-| v2.8.0     | `fbde613`      | 2026-03-05 | 2,8,0,0 |
-| v2.7.0     | `359d682`      | 2026-01-14 | 2,7,0,0 |
-| v2.6.0     | `8eb21ba`      | 2026-01-09 | 2,6,0,0 |
-| v2.1.0     | `4ae175c`      | 2025-12-19 | 2,1,0,0 |
-| v1.0.0     | `1d06689`      | 2025-12-04 | (initial) |
-
-Note: versions 2.2–2.5 were development phases shipped under the `2,1,0,0` FILEVERSION
-label; they are folded into the v2.1.0 section.
-
-To list commits in a version range:
+Releases since v2.9.0 also have signed Git tags (`v2.9.0`, `v2.10.0`, ...), and a pushed
+`vX.Y.Z` tag makes the workflow publish the release. To list the commits of a version:
 
 ```bash
-git log --oneline fbde613..e7e09b4    # example: all v2.8.0 commits
+git log --oneline v2.10.0..v2.11.0
 ```
 
 ### What to include and what to skip
