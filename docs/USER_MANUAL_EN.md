@@ -29,6 +29,11 @@ Advanced: the character field includes Unicode codes, control characters, surrog
 
 Undo/Redo labels describe the last action (Typing, Paste, Replace All, etc.). Insert/Overtype mode toggles with the **Insert** key. `F5` inserts a time/date string based on your configuration.
 
+To select a block without holding Shift, press `F8` (**Edit → Selection Mark**) where the block starts, move to where it ends by any means, such as the arrows, Find or Go to Line, and press `F8` again. The text between the two places is selected, in either direction, and the caret stays where you are. The mark is invisible: while it is set, the status bar shows "Mark". Screen readers read the selection made by the second F8; the first one is silent, so check the status bar if you are unsure whether a mark is set.
+
+- The mark stays with its text while you edit, also with Replace All, autocorrection tables and Undo. If the text around the mark is replaced, for example by a filter, the mark moves to the start of the new text; so does undoing a Replace All or an autocorrection table used before the mark was set.
+- Pressing `F8` again at the mark itself cancels it. Opening a file or creating a new document also cancels it.
+
 New files are saved as UTF‑8 without BOM, with Windows line endings (CRLF). An existing file keeps the encoding and the line endings it was opened with, also for lines you add. If a file mixes several kinds of line endings, all of them are saved as the most common one. RichEditor recognises UTF‑8 (with or without BOM) and UTF‑16 with BOM; any other file is read in the 8-bit encoding of your Windows, for example Windows‑1250 in Czech or Windows‑1252 in English. A file that contains only plain English letters counts as UTF‑8.
 
 If you type a character that the encoding of the file cannot store, such as an emoji in a Windows‑1250 file, saving asks whether to convert the file to UTF‑8. Until you decide, autosave is paused for that file and a message tells you so once.
@@ -149,6 +154,7 @@ The keys of a file type:
 More rules:
 
 - When several templates have the same shortcut, the one of the document's own type wins, then the borrowed types in the order listed, then templates for every file.
+- A template may use `F8`. Where it applies, F8 inserts it, and **Edit → Selection Mark** sets the mark instead; while a mark is set, F8 completes the selection. In other documents F8 is the selection mark.
 - A definition with the name of a built-in type replaces it, for example to add extensions to Markdown.
 - An extension that no type has still works as a type of its own. If all its templates share one `Category`, that becomes the type's name; otherwise the extension does, for example `.rst`.
 - `Category` only groups templates within their type. A category that only repeats the name of its type is not shown.
@@ -436,6 +442,7 @@ Note: `/elevated-save` is used internally by the editor when retrying a save wit
 | F2 | Next Bookmark |
 | Shift+F2 | Previous Bookmark |
 | F5 | Insert Time/Date |
+| F8 | Selection Mark: set it, then select from it |
 | Ctrl+Enter | Execute Filter |
 | Ctrl+Shift+T | Template Picker |
 | Ctrl+Shift+I | Start Interactive Mode |

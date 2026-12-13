@@ -38,6 +38,7 @@ BEGIN
         MENUITEM "&Paste\tCtrl+V", ID_EDIT_PASTE
         MENUITEM SEPARATOR
         MENUITEM "Select &All\tCtrl+A", ID_EDIT_SELECTALL
+        MENUITEM "Selection &Mark\tF8", ID_EDIT_MARK
         MENUITEM SEPARATOR
         MENUITEM "Time/&Date\tF5", ID_EDIT_TIMEDATE
     END
@@ -358,6 +359,7 @@ BEGIN
       IDS_RESUME_UNAVAIL_TITLE        "Session Recovery"
       IDS_RESUME_UNAVAIL_MSG          "A session recovery file cannot be reached now:\n\n{PATH}\n\nIts location may be temporarily unavailable, for example on another computer or an unplugged drive. Once it is available, you can also open the file with File \xe2\x86\x92 Open Resume File.\n\nTry again at the next start? If you choose No, RichEditor stops looking for it; the file itself is not deleted."
       IDS_RESUME_GONE_MSG             "The session recovery file no longer exists:\n\n{PATH}\n\nIt was probably deleted, so there is nothing left to recover. RichEditor will not look for it again."
+      IDS_STATUS_MARK                 "Mark"
       IDS_MENU_OPENRESUME             "Open Resume &File"
       IDS_OPENRESUME_CLEAR            "Delete all resume files"
       IDS_RESUME_TEMPDIR_FAIL         "Could not create or access the session recovery folder:\n\n{PATH}"
@@ -404,6 +406,7 @@ BEGIN
         MENUITEM "&Vložit\tCtrl+V", ID_EDIT_PASTE
         MENUITEM SEPARATOR
         MENUITEM "Vybrat vš&e\tCtrl+A", ID_EDIT_SELECTALL
+        MENUITEM "Zn&ačka výběru\tF8", ID_EDIT_MARK
         MENUITEM SEPARATOR
         MENUITEM "Čas a &datum\tF5", ID_EDIT_TIMEDATE
     END
@@ -678,6 +681,7 @@ BEGIN
       IDS_RESUME_UNAVAIL_TITLE        "Obnovení relace"
       IDS_RESUME_UNAVAIL_MSG          "Soubor obnovení relace teď není dostupný:\n\n{PATH}\n\nJeho umístění může být dočasně nedostupné, například na jiném počítači nebo na odpojené jednotce. Až bude dostupné, můžete soubor otevřít také přes Soubor \xe2\x86\x92 Otevřít soubor obnovení.\n\nZkusit to znovu při příštím spuštění? Pokud zvolíte Ne, RichEditor ho přestane hledat; samotný soubor se nesmaže."
       IDS_RESUME_GONE_MSG             "Soubor obnovení relace už neexistuje:\n\n{PATH}\n\nNejspíš byl smazán, takže už není co obnovit. RichEditor ho přestane hledat."
+      IDS_STATUS_MARK                 "Značka"
       IDS_MENU_OPENRESUME             "Otevřít soubor &obnovení"
       IDS_OPENRESUME_CLEAR            "Smazat všechny soubory obnovení"
       IDS_RESUME_TEMPDIR_FAIL         "Nelze vytvořit nebo zpřístupnit složku pro obnovení relace:\n\n{PATH}"

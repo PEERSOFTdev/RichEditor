@@ -112,6 +112,7 @@ IniCache g_IniCache = {L"", FALSE, FALSE};
 HMODULE g_hRichEditLib = NULL;                      // RichEdit DLL handle
 float g_fRichEditVersion = 0.0f;                    // Detected version (e.g., 7.5, 8.0)
 ITextDocument* g_pTextDoc = NULL;                   // TOM interface for O(1) physical line queries
+ITextRange* g_pMarkRange = NULL;                    // Selection mark (F8), see ToggleSelectionMark
 // IID_ITextDocument GUID — not in any MinGW static import lib; define it here.
 // {8CC497C0-A1DF-11CE-8098-00AA0047BE5D}
 static const GUID IID_ITextDocument_ =
@@ -734,6 +735,12 @@ void ToggleBookmark();
 void NextBookmark(BOOL bForward);
 void ClearAllBookmarks();
 void UpdateBookmarksAfterEdit(LONG nEditPos, int nDelta);
+static void ToggleSelectionMark();
+static void ClearSelectionMark();
+static BOOL BeginKeepingMark();
+static void EndKeepingMark(LONG cpCaret);
+static void ReplaceMatchesKeepingMark(LONG cpBase, const std::vector<LONG>& positions,
+                                      LONG nMatchLen, LPCWSTR pszReplace);
 static void RefreshBookmarkLineIndices();
 LPWSTR UTF8ToUTF16(LPCSTR pszUTF8);
 LPSTR UTF16ToUTF8(LPCWSTR pszUTF16);
@@ -1726,12 +1733,11 @@ static int GetTemplateRank(int nTemplateIndex)
 // Several file types may give a template the same shortcut; the best rank wins.
 // Returns: template index, or -1 if none of them is available here
 //============================================================================
-static int FindShortcutTemplate(int nTemplateIndex)
+static int FindTemplateOnKey(WORD wVirtualKey, BYTE fModifiers)
 {
     int nBest = -1, nBestRank = 0;
     for (int i = 0; i < g_nTemplateCount; i++) {
-        if (g_Templates[i].wVirtualKey != g_Templates[nTemplateIndex].wVirtualKey ||
-            g_Templates[i].fModifiers != g_Templates[nTemplateIndex].fModifiers) continue;
+        if (g_Templates[i].wVirtualKey != wVirtualKey || g_Templates[i].fModifiers != fModifiers) continue;
         int nRank = GetTemplateRank(i);
         if (nRank >= 0 && (nBest < 0 || nRank < nBestRank)) {
             nBest = i;
@@ -1739,6 +1745,21 @@ static int FindShortcutTemplate(int nTemplateIndex)
         }
     }
     return nBest;
+}
+
+static int FindShortcutTemplate(int nTemplateIndex)
+{
+    return FindTemplateOnKey(g_Templates[nTemplateIndex].wVirtualKey, g_Templates[nTemplateIndex].fModifiers);
+}
+
+// A built-in shortcut that templates may also use (F8) gives way to a template
+// that fits the current document. Returns TRUE if one was inserted.
+static BOOL InsertTemplateOnKey(WORD wVirtualKey, BYTE fModifiers)
+{
+    int nTemplate = FindTemplateOnKey(wVirtualKey, fModifiers);
+    if (nTemplate < 0) return FALSE;
+    InsertTemplate(nTemplate);
+    return TRUE;
 }
 
 // Legacy no-arg overload: loads from main INI cache only
@@ -1758,7 +1779,7 @@ void LoadTemplates()
 HACCEL BuildAcceleratorTable()
 {
     // Count total accelerators needed
-    const int BUILTIN_COUNT = 26;  // Built-in shortcuts (including Open Location, Reload)
+    const int BUILTIN_COUNT = 27;  // Built-in shortcuts (including Open Location, Reload, Mark)
     int nTemplateShortcuts = 0;
     
     for (int i = 0; i < g_nTemplateCount; i++) {
@@ -1790,6 +1811,7 @@ HACCEL BuildAcceleratorTable()
     pAccel[idx].fVirt = FCONTROL | FVIRTKEY; pAccel[idx].key = 'W'; pAccel[idx++].cmd = ID_VIEW_WORDWRAP;
     pAccel[idx].fVirt = FCONTROL | FVIRTKEY; pAccel[idx].key = '0'; pAccel[idx++].cmd = ID_VIEW_ZOOM_RESET;
     pAccel[idx].fVirt = FVIRTKEY; pAccel[idx].key = VK_F5; pAccel[idx++].cmd = ID_EDIT_TIMEDATE;
+    pAccel[idx].fVirt = FVIRTKEY; pAccel[idx].key = VK_F8; pAccel[idx++].cmd = ID_EDIT_MARK;
     pAccel[idx].fVirt = FCONTROL | FVIRTKEY; pAccel[idx].key = VK_RETURN; pAccel[idx++].cmd = ID_TOOLS_EXECUTEFILTER;
     pAccel[idx].fVirt = FCONTROL | FSHIFT | FVIRTKEY; pAccel[idx].key = 'I'; pAccel[idx++].cmd = ID_TOOLS_START_INTERACTIVE;
     pAccel[idx].fVirt = FCONTROL | FSHIFT | FVIRTKEY; pAccel[idx].key = 'Q'; pAccel[idx++].cmd = ID_TOOLS_EXIT_INTERACTIVE;
@@ -3393,7 +3415,8 @@ void DoReplaceAll()
     WCHAR *pSrc = pszOriginal;
     WCHAR *pDst = pszResult;
     int nReplacedCount = 0;
-    
+    std::vector<LONG> matches;  // where they are, only needed to keep the mark
+
     while (*pSrc) {
         BOOL bMatch = FALSE;
         
@@ -3423,6 +3446,7 @@ void DoReplaceAll()
         
         if (bMatch) {
             // Match found and passed whole-word check (if enabled)
+            if (g_pMarkRange) matches.push_back((LONG)(pSrc - pszOriginal));
             wcscpy(pDst, pszReplaceExpanded);
             pDst += nReplaceLen;
             pSrc += nFindLen;
@@ -3437,15 +3461,20 @@ void DoReplaceAll()
     if (nReplacedCount > 0) {
         // Replace entire text content using EM_SETTEXTEX (single undo operation!)
         SendMessage(g_hWndEdit, WM_SETREDRAW, FALSE, 0);
-        
-        // Select all text first for proper undo support
-        SendMessage(g_hWndEdit, EM_SETSEL, 0, -1);
-        
-        SETTEXTEX st;
-        st.flags = ST_SELECTION | ST_KEEPUNDO;  // Replace selection with undo support
-        st.codepage = 1200;  // UTF-16LE
-        SendMessage(g_hWndEdit, EM_SETTEXTEX, (WPARAM)&st, (LPARAM)pszResult);
-        
+
+        if (BeginKeepingMark()) {
+            ReplaceMatchesKeepingMark(0, matches, (LONG)nFindLen, pszReplaceExpanded);
+            EndKeepingMark((LONG)(pDst - pszResult));
+        } else {
+            // Select all text first for proper undo support
+            SendMessage(g_hWndEdit, EM_SETSEL, 0, -1);
+
+            SETTEXTEX st;
+            st.flags = ST_SELECTION | ST_KEEPUNDO;  // Replace selection with undo support
+            st.codepage = 1200;  // UTF-16LE
+            SendMessage(g_hWndEdit, EM_SETTEXTEX, (WPARAM)&st, (LPARAM)pszResult);
+        }
+
         SendMessage(g_hWndEdit, WM_SETREDRAW, TRUE, 0);
         InvalidateRect(g_hWndEdit, NULL, TRUE);
         
@@ -3862,6 +3891,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                     break;
                 case ID_EDIT_TIMEDATE:
                     EditInsertTimeDate();
+                    break;
+                case ID_EDIT_MARK:
+                    // A template on F8 wins in its file types, unless F8 completes a mark
+                    if (HIWORD(wParam) == 1 && !g_pMarkRange && InsertTemplateOnKey(VK_F8, FVIRTKEY)) break;
+                    ToggleSelectionMark();
                     break;
                 
                 // View menu
@@ -4656,6 +4690,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             KillTimer(hwnd, IDT_AUTOSAVE_FLASH);
             KillTimer(hwnd, IDT_REPL_TAB);
             // Release TOM interface
+            ClearSelectionMark();  // the mark is a range of the document
             if (g_pTextDoc) { g_pTextDoc->Release(); g_pTextDoc = NULL; }
             // Save current zoom level before flushing INI
             SaveZoomLevelToINI();
@@ -6130,6 +6165,128 @@ static void RebuildLineIndex()
 //============================================================================
 // UpdateStatusBar - Update status bar with current position and info
 //============================================================================
+//============================================================================
+// GetSelectionActiveEnd - The end of the selection where the caret is
+// EM_EXGETSEL always returns cpMin <= cpMax regardless of selection direction.
+// TOM ITextSelection::GetFlags() exposes tomSelStartActive (0x1): when set,
+// Start (cpMin) is the active/caret end (backward selection); when clear,
+// End (cpMax) is active (forward selection).  Falls back to cpMin when TOM
+// is unavailable or there is no selection.
+//============================================================================
+static LONG GetSelectionActiveEnd(CHARRANGE cr)
+{
+    LONG caretPos = cr.cpMin;
+    if (cr.cpMax > cr.cpMin && g_pTextDoc) {
+        ITextSelection* pSel = NULL;
+        if (SUCCEEDED(g_pTextDoc->GetSelection(&pSel)) && pSel) {
+            LONG selFlags = 0;
+            pSel->GetFlags(&selFlags);
+            if (!(selFlags & tomSelStartActive))
+                caretPos = cr.cpMax;  // forward selection: caret is at the end
+            pSel->Release();
+        }
+    }
+    return caretPos;
+}
+
+//============================================================================
+// Selection mark (F8): the first F8 marks the caret position, the second
+// selects from the mark to the caret. The mark is kept by a TOM range, which
+// RichEdit itself moves with every insertion, deletion, paste, undo or
+// replacement, so it stays in place however the text before it changes.
+// Nothing is spoken: NVDA and Narrator ignored UiaRaiseNotificationEvent from
+// this window (tested 2026-12-13). The status bar shows the mark, and screen
+// readers read the selection made by the second F8 themselves.
+//============================================================================
+
+static void ClearSelectionMark()
+{
+    if (g_pMarkRange) {
+        g_pMarkRange->Release();
+        g_pMarkRange = NULL;
+    }
+}
+
+//============================================================================
+// ReplaceMatchesKeepingMark - Write replacements as separate edits
+// Replace All and autocorrection tables normally rewrite the whole text at
+// once, which would drop the mark to its start. While a mark is set they call
+// this instead: one edit per match, from the last, so that the earlier
+// positions stay valid. BeginKeepingMark and EndKeepingMark around the calls
+// group the edits, so one Undo reverts them all. positions are offsets from
+// cpBase. Writing each match takes about 0.4 ms, which is why it is not done
+// without a mark.
+//============================================================================
+static LRESULT g_nEventMaskBeforeMark = 0;
+
+// Returns FALSE when the whole text may be written at once
+static BOOL BeginKeepingMark()
+{
+    if (!g_pMarkRange) return FALSE;
+    if (FAILED(g_pTextDoc->BeginEditCollection())) {
+        // Without grouping one Undo would revert a single match; rather lose
+        // the mark, with a warning sound, than write each match as its own step
+        ClearSelectionMark();
+        MessageBeep(MB_ICONWARNING);
+        return FALSE;
+    }
+    // A status bar update after each edit would rebuild the line index each time
+    g_nEventMaskBeforeMark = SendMessage(g_hWndEdit, EM_GETEVENTMASK, 0, 0);
+    SendMessage(g_hWndEdit, EM_SETEVENTMASK, 0, g_nEventMaskBeforeMark & ~(ENM_CHANGE | ENM_SELCHANGE));
+    return TRUE;
+}
+
+static void ReplaceMatchesKeepingMark(LONG cpBase, const std::vector<LONG>& positions,
+                                      LONG nMatchLen, LPCWSTR pszReplace)
+{
+    int nDelta = (int)wcslen(pszReplace) - (int)nMatchLen;
+    for (size_t i = positions.size(); i-- > 0; ) {
+        RE_SetSel(g_hWndEdit, cpBase + positions[i], cpBase + positions[i] + nMatchLen);
+        SendMessage(g_hWndEdit, EM_REPLACESEL, TRUE, (LPARAM)pszReplace);
+        UpdateBookmarksAfterEdit(cpBase + positions[i], nDelta);  // EN_CHANGE is off
+    }
+}
+
+// cpCaret: where the single write would have left the caret
+static void EndKeepingMark(LONG cpCaret)
+{
+    g_pTextDoc->EndEditCollection();
+    SendMessage(g_hWndEdit, EM_SETEVENTMASK, 0, g_nEventMaskBeforeMark);
+    g_nLastTextLen = GetWindowTextLength(g_hWndEdit);
+    g_bLineIndexDirty = true;
+    RE_SetSel(g_hWndEdit, cpCaret, cpCaret);
+}
+
+static void ToggleSelectionMark()
+{
+    if (!g_pTextDoc) {
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    LONG cpCaret = GetSelectionActiveEnd(RE_GetSel(g_hWndEdit));
+    if (!g_pMarkRange) {
+        // An empty range stays before text typed at it, so that text is selected
+        if (FAILED(g_pTextDoc->Range(cpCaret, cpCaret, &g_pMarkRange))) {
+            g_pMarkRange = NULL;
+            MessageBeep(MB_ICONWARNING);
+            return;
+        }
+    } else {
+        LONG cpMark = cpCaret;
+        g_pMarkRange->GetStart(&cpMark);
+        ClearSelectionMark();
+        // At the mark itself F8 only cancels it. Otherwise the mark is the
+        // anchor, so the caret stays where it is and Shift with the arrows goes
+        // on from there
+        ITextSelection* pSel = NULL;
+        if (cpMark != cpCaret && SUCCEEDED(g_pTextDoc->GetSelection(&pSel)) && pSel) {
+            pSel->SetRange(cpMark, cpCaret);
+            pSel->Release();
+        }
+    }
+    UpdateStatusBar();
+}
+
 void UpdateStatusBar()
 {
     if (!g_hWndStatus || !g_hWndEdit) return;
@@ -6268,23 +6425,7 @@ void UpdateStatusBar()
     WCHAR charInfo[128] = L"";
     int textLen = g_nLastTextLen;  // Use cached length; updated by EN_CHANGE, avoids O(N) call per keystroke
 
-    // Determine which end of the selection the caret is at.
-    // EM_EXGETSEL always returns cpMin <= cpMax regardless of selection direction.
-    // TOM ITextSelection::GetFlags() exposes tomSelStartActive (0x1): when set,
-    // Start (cpMin) is the active/caret end (backward selection); when clear,
-    // End (cpMax) is active (forward selection).  Falls back to cpMin when TOM
-    // is unavailable or there is no selection.
-    int caretPos = cr.cpMin;
-    if (cr.cpMax > cr.cpMin && g_pTextDoc) {
-        ITextSelection* pSel = NULL;
-        if (SUCCEEDED(g_pTextDoc->GetSelection(&pSel)) && pSel) {
-            LONG selFlags = 0;
-            pSel->GetFlags(&selFlags);
-            if (!(selFlags & tomSelStartActive))
-                caretPos = cr.cpMax;  // forward selection: caret is at the end
-            pSel->Release();
-        }
-    }
+    int caretPos = GetSelectionActiveEnd(cr);
 
     if (caretPos < textLen) {
         // Get up to 2 WCHARs to handle surrogate pairs
@@ -6455,13 +6596,19 @@ void UpdateStatusBar()
 
         // Encoding and line endings only when they are not the usual ones, to keep
         // ordinary files short
-        WCHAR szEncoding[48] = L"";
+        WCHAR szEncoding[64] = L"";  // encoding, line endings and mark
         if (g_uEncoding != CP_UTF8) {
             wcscpy(szEncoding, L"    ");
             GetEncodingName(g_uEncoding, szEncoding + 4, 28);
         }
         if (g_LineEnding != LINE_ENDING_CRLF) {
             wcscat(szEncoding, g_LineEnding == LINE_ENDING_LF ? L"    LF" : L"    CR");
+        }
+        if (g_pMarkRange) {
+            WCHAR szMark[16];
+            LoadStringResource(IDS_STATUS_MARK, szMark, 16);
+            wcscat(szEncoding, L"    ");
+            wcscat(szEncoding, szMark);
         }
 
         if (!g_bAutoURLEnabled) {
@@ -6967,6 +7114,7 @@ BOOL LoadTextFile(LPCWSTR pszFileName, BOOL bClearResumeState)
     g_LineEnding = UnifyLineEndings(pszUTF16);
 
     // Set text in RichEdit control (block EN_CHANGE notifications)
+    ClearSelectionMark();  // the mark belonged to the replaced text
     g_bSettingText = TRUE;
     SetWindowText(g_hWndEdit, pszUTF16);
     g_bSettingText = FALSE;
@@ -8713,6 +8861,7 @@ BOOL FileNew()
     }
 
     // Clear editor (block EN_CHANGE notifications)
+    ClearSelectionMark();  // the mark belonged to the replaced text
     g_bSettingText = TRUE;
     SetWindowText(g_hWndEdit, L"");
     g_bSettingText = FALSE;
@@ -11625,6 +11774,8 @@ void ApplyAutocorrectionTable(int tableIdx)
     std::wstring result(pszText);
     free(pszText);
 
+    // With a mark set, each pass is also written to the editor as it goes
+    BOOL bKeepMark = BeginKeepingMark();
     for (const auto& entry : tbl.entries) {
         if (entry.search.empty()) continue;
         std::wstring out;
@@ -11632,20 +11783,24 @@ void ApplyAutocorrectionTable(int tableIdx)
         size_t srchLen = entry.search.size();
         size_t pos = 0;
         size_t matchPos;
+        std::vector<LONG> matches;
+        // Expand %0/%% in replace string
+        LPWSTR pszExpanded = ExpandReplacePlaceholder(entry.replace.c_str(), entry.search.c_str());
+        std::wstring replace = pszExpanded ? pszExpanded : entry.replace;
+        free(pszExpanded);
+        // The cursor sentinel is removed below anyway; with a mark it has to go
+        // now, so that the text here and in the editor stay the same
+        if (bKeepMark)
+            replace.erase(std::remove(replace.begin(), replace.end(), L'\x02'), replace.end());
         while ((matchPos = AcFindNextMatch(result, pos, entry)) != std::wstring::npos) {
             out.append(result, pos, matchPos - pos);
-            // Expand %0/%% in replace string
-            LPWSTR pszExpanded = ExpandReplacePlaceholder(entry.replace.c_str(), entry.search.c_str());
-            if (pszExpanded) {
-                out += pszExpanded;
-                free(pszExpanded);
-            } else {
-                out += entry.replace;
-            }
+            out += replace;
+            if (bKeepMark) matches.push_back((LONG)matchPos);
             pos = matchPos + srchLen;
         }
         out.append(result, pos, std::wstring::npos);
         result = out;
+        if (bKeepMark) ReplaceMatchesKeepingMark(cr.cpMin, matches, (LONG)srchLen, replace.c_str());
     }
 
     // Strip any remaining cursor-placement sentinels (STX = U+0002).
@@ -11653,12 +11808,16 @@ void ApplyAutocorrectionTable(int tableIdx)
     // visible glyph but must not be left in the document.
     result.erase(std::remove(result.begin(), result.end(), L'\x02'), result.end());
 
-    // Commit as a single undoable operation via EM_SETTEXTEX on the selection
-    SETTEXTEX st;
-    ZeroMemory(&st, sizeof(st));
-    st.flags    = ST_SELECTION | ST_KEEPUNDO;
-    st.codepage = 1200;
-    SendMessage(g_hWndEdit, EM_SETTEXTEX, (WPARAM)&st, (LPARAM)result.c_str());
+    if (bKeepMark) {
+        EndKeepingMark(cr.cpMin + (LONG)result.size());  // the passes already wrote the text
+    } else {
+        // Commit as a single undoable operation via EM_SETTEXTEX on the selection
+        SETTEXTEX st;
+        ZeroMemory(&st, sizeof(st));
+        st.flags    = ST_SELECTION | ST_KEEPUNDO;
+        st.codepage = 1200;
+        SendMessage(g_hWndEdit, EM_SETTEXTEX, (WPARAM)&st, (LPARAM)result.c_str());
+    }
 
     g_bModified = TRUE;
     UpdateTitle();

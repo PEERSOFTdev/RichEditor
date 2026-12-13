@@ -29,6 +29,11 @@ Pokročilé: pole znaku obsahuje kódy Unicode (mezinárodní znaková sada), ř
 
 Popisky Zpět/Znovu popisují poslední akci (Psaní, Vložit, Nahradit vše, ...). Režim vložení/přepisování se přepíná klávesou **Insert** (Vložit). `F5` vloží datum/čas podle nastavení.
 
+Chcete-li vybrat blok bez držení klávesy Shift, stiskněte `F8` (**Úpravy → Značka výběru**) tam, kde blok začíná, přejděte jakkoli na jeho konec, například šipkami, hledáním nebo příkazem Přejít na řádek, a stiskněte `F8` znovu. Text mezi oběma místy se vybere, v kterémkoli směru, a kurzor zůstane tam, kde jste. Značka není vidět: dokud je nastavená, ukazuje stavový řádek „Značka“. Výběr po druhém F8 čtečky obrazovky přečtou; první F8 je tiché, takže pokud si nejste jisti, zda je značka nastavená, podívejte se na stavový řádek.
+
+- Značka zůstává u svého textu, i když upravujete, také při Nahradit vše, tabulkách automatických oprav a Zpět. Pokud se nahradí text kolem značky, například filtrem, značka se přesune na začátek nového textu; stejně tak při vrácení Nahradit vše nebo tabulky automatických oprav použitých před nastavením značky.
+- Dalším stisknutím `F8` přímo na značce ji zrušíte. Zruší ji také otevření souboru nebo nový dokument.
+
 Nové soubory se ukládají v kódování UTF‑8 bez značky BOM (značka pořadí bajtů) a s konci řádků systému Windows (CRLF, návrat vozíku + nový řádek). Existující soubor si ponechá kódování i konce řádků, se kterými byl otevřen, a to i u řádků, které přidáte. Pokud soubor obsahuje různé konce řádků, uloží se všechny jako ten nejčastější. RichEditor rozpozná UTF‑8 (se značkou BOM i bez ní) a UTF‑16 se značkou BOM; každý jiný soubor se čte v osmibitovém kódování vašeho systému Windows, v češtině tedy Windows‑1250. Soubor, který obsahuje jen písmena bez diakritiky, se považuje za UTF‑8.
 
 Pokud napíšete znak, který kódování souboru neumí uložit, například emoji do souboru ve Windows‑1250, uložení se zeptá, zda soubor převést do UTF‑8. Dokud se nerozhodnete, automatické ukládání tohoto souboru je pozastaveno a jednou vás na to upozorní zpráva.
@@ -149,6 +154,7 @@ Klíče typu souboru:
 Další pravidla:
 
 - Pokud má stejnou klávesovou zkratku více šablon, má přednost šablona vlastního typu dokumentu, pak převzaté typy v uvedeném pořadí, nakonec šablony pro všechny soubory.
+- Šablona smí používat `F8`. Tam, kam patří, ji F8 vloží a značku nastavíte příkazem **Úpravy → Značka výběru**; dokud je značka nastavená, F8 dokončí výběr. V ostatních dokumentech je F8 značka výběru.
 - Definice s názvem vestavěného typu ho nahradí, například pro přidání přípon k typu Markdown.
 - Přípona, kterou nemá žádný typ, funguje dál jako samostatný typ. Pokud mají všechny její šablony stejnou `Category`, stane se z ní název typu; jinak je názvem přípona, například `.rst`.
 - `Category` jen seskupuje šablony uvnitř jejich typu. Kategorie, která jen opakuje název svého typu, se nezobrazuje.
@@ -440,6 +446,7 @@ Názvy kláves jsou uvedeny podle popisků na klávesnici (Ctrl, Shift, Alt, Ent
 | F2 | Další záložka |
 | Shift+F2 | Předchozí záložka |
 | F5 | Čas a datum |
+| F8 | Značka výběru: nastavit, pak vybrat od ní |
 | Ctrl+Enter | Spustit filtr |
 | Ctrl+Shift+T | Výběr šablon |
 | Ctrl+Shift+I | Spustit interaktivní režim |

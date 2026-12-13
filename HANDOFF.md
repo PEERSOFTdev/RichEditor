@@ -10,14 +10,13 @@ with what holds now and a short note on why; Git keeps the old text.
 A small, portable, screen-reader-first plain text editor for Windows. The
 principles in `PHILOSOPHY.md` stay as they are.
 
-## 2. Order of work (2026-12-12)
+## 2. Order of work (2026-12-13)
 
-File safety (6.1 to 6.4) and file types with "All Templates" (6.7) are done. The rest
-is a proposal.
+File safety (6.1 to 6.4), file types with "All Templates" (6.7), the MSVC tests in
+continuous integration (6.5) and the v2.11.0 release (6.6) are done. For the next
+version the owner chose the F8 selection mark first (6.11). The rest is a proposal.
 
-1. MSVC build and tests on every push: section 6.5.
-2. A release: section 6.6.
-3. Found text and its context in the Find dialog, bead `re-5mv`.
+1. Found text and its context in the Find dialog, bead `re-5mv`.
 
 The wrap ruler (bead `re-ai7`) stays planned, with no hurry.
 
@@ -201,8 +200,9 @@ The MSVC startup crash that `c0a2306` fixed was never released. Measured on
 published v2.10.0 MSVC and MinGW downloads and the current MSVC build from CI all ran
 normally; the MSVC build of `ec7d78b`, the commit just before the fix, ended with
 `0xC000041D`. The stack use that overflowed grew after v2.10.0, with the commits of
-June and July. Decided by the owner: the changelog keeps its entry for `c0a2306`, as
-for every change, but release notes do not mention it.
+June and July. The changelog keeps its entry for `c0a2306`, as for every change. The
+owner first wanted it left out of the release notes, then added the v2.11.0 notes by
+hand with it, so that they match the changelog as every later release will (6.5).
 
 Starting a build hidden is not enough to keep it away from the user: NVDA announced
 the window and it briefly took focus, probably through `SetFocus` during startup. A
@@ -307,3 +307,43 @@ names its full path. `ReportMissingResumeFile` uses the error of `GetFileAttribu
 
 Tested with both real error codes. Not tested: the startup path in `wWinMain` itself,
 which only passes the error on.
+
+### 6.11 Selection mark with F8 (`re-k9v`, closed)
+
+Decided by the owner on 2026-12-13: the first F8 sets an invisible mark, the second
+selects from the mark to the caret, and the selection does not grow while moving
+(not Word's extend mode). Emacs works the same way: its mark is invisible, and its echo
+area says "Mark set". An off mark would count as a clear bug, worth extra bytes.
+
+- **Keeping the place:** the mark is an empty TOM range (`g_pMarkRange`), which RichEdit
+  moves with every edit, undo and redo. Measured by the tests: text typed at the mark,
+  key by key or by replacement, stays after it, also at the document start. An earlier
+  conclusion that it moves the mark came from a test that typed at the wrong offset.
+- **Bulk replacements:** Replace All and applying an autocorrection table rewrite the
+  whole span at once, which dropped the mark to the start of the span (measured). While
+  a mark is set they write each match separately (`ReplaceMatchesKeepingMark`), grouped
+  by `ITextDocument::BeginEditCollection`, which RichEdit 7.5 implements: one Undo
+  still reverts them all, and the mark stays put, also through that Undo. Without a
+  mark they keep the single fast write, because writing each match costs about 0.4 ms:
+  50,000 matches in 1.2 MB took 20 s instead of 3.5 s (measured in the tests). During
+  the loop the change and selection notifications are off, so the status bar does
+  not rebuild the line index after each match. Bookmarks are moved per match instead.
+  The caret ends where the single write leaves it.
+- **Known limit:** undoing a Replace All or table made *before* the mark was set moves
+  the mark to the start of the replaced text (tested, and stated in the manuals).
+  Avoiding it would need the slow per-match write always.
+- **Cleared:** by F8 at the mark, opening a file and File, New. Opening and New are the
+  only writes of the whole text. A filter replaces only the selection; a mark inside
+  it moves to the start of the output.
+- **Feedback:** "Mark" in the status bar while the mark is set; screen readers read the
+  selection after the second F8 (checked by the owner with NVDA). The first F8 is
+  silent, which the owner accepted. Tried and removed: `UiaRaiseNotificationEvent` on
+  the edit window's host provider; neither NVDA nor Narrator spoke it (owner,
+  2026-12-13), so it was only dead code.
+- **When the mark is lost:** if `BeginEditCollection` fails, as it might with an older
+  RichEdit, the mark is cancelled with a warning sound and the single write is used.
+- **F8 templates:** F8 is not reserved. As the owner was promised, a template on F8
+  wins where it applies (`InsertTemplateOnKey`). There the Edit menu item sets the
+  mark, and F8 completes it while it is set.
+
+Tested in both builds, 49 of 49, and by the owner with NVDA and Narrator.

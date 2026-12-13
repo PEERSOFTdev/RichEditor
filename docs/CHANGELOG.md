@@ -7,6 +7,8 @@ Within each version, entries are in chronological (oldest-to-newest) order.
 
 ## Unreleased
 
+- New **Edit → Selection Mark** command (`F8`): press it where a block starts, move to its end by any means, such as Find or Go to Line, and press it again to select the block. The status bar shows "Mark" in between, and screen readers read the selection. The mark keeps its place while you edit, also with Replace All, autocorrection tables and Undo. A template with the `F8` shortcut still works in its own file types.
+
 ---
 
 ## v2.11.0 (2026-12-13)

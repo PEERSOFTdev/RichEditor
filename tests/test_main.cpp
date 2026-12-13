@@ -55,6 +55,8 @@ static HWND TestSetFocus(HWND) { return NULL; }
 static HWND TestSetActiveWindow(HWND) { return NULL; }
 static BOOL TestSetForegroundWindow(HWND) { return FALSE; }
 static BOOL TestPlaySound(LPCWSTR, HMODULE, DWORD) { return FALSE; }
+static int g_testBeepCount = 0;
+static BOOL TestMessageBeep(UINT) { g_testBeepCount++; return TRUE; }
 
 // The text of a menu on one line: "item|-|(grayed)|submenu>[item]"
 static std::wstring MenuText(HMENU hMenu)
@@ -160,6 +162,7 @@ static BOOL TestReplaceFile(LPCWSTR target, LPCWSTR replacement, LPCWSTR backup,
 #define DialogBoxParam TestDialogBoxParam
 #define DialogBox(inst, tmpl, parent, proc) TestDialogBoxParam(inst, tmpl, parent, proc, 0)
 #define PlaySound TestPlaySound
+#define MessageBeep TestMessageBeep
 #define ShellExecute TestShellExecute
 #define ShellExecuteEx TestShellExecuteEx
 #define SetFocus TestSetFocus
@@ -1194,6 +1197,263 @@ static void TestCategoryNamedLikeItsType()
     g_nTemplateCount = 0;
 }
 
+// In the language of this computer; a literal in the source would also depend
+// on how the compiler reads it
+static std::wstring ResString(UINT id)
+{
+    WCHAR text[256] = L"";
+    LoadStringResource(id, text, 256);
+    return text;
+}
+
+static void SetCaret(LONG cp) { SendMessage(g_hWndEdit, EM_SETSEL, cp, cp); }
+
+static void ReplaceText(LONG cpMin, LONG cpMax, LPCWSTR text)
+{
+    SendMessage(g_hWndEdit, EM_SETSEL, cpMin, cpMax);
+    SendMessage(g_hWndEdit, EM_REPLACESEL, TRUE, (LPARAM)text);
+}
+
+static std::wstring SelectedText()
+{
+    CHARRANGE cr = RE_GetSel(g_hWndEdit);
+    std::wstring text(cr.cpMax - cr.cpMin + 1, L'\0');
+    text.resize(RE_GetTextRange(g_hWndEdit, cr.cpMin, cr.cpMax, &text[0]));
+    return text;
+}
+
+// The editor normally gets the text object model in WM_CREATE, which the
+// hidden test window does not run
+static void WithTextDocument(void (*run)())
+{
+    IRichEditOle* pRichOle = NULL;
+    if (SendMessage(g_hWndEdit, EM_GETOLEINTERFACE, 0, (LPARAM)&pRichOle) && pRichOle) {
+        pRichOle->QueryInterface(IID_ITextDocument_, (void**)&g_pTextDoc);
+        pRichOle->Release();
+    }
+    Check(g_pTextDoc != NULL, "test setup: no text object model");
+    if (g_pTextDoc) run();
+    ClearSelectionMark();
+    if (g_pTextDoc) { g_pTextDoc->Release(); g_pTextDoc = NULL; }
+}
+
+static void MarkFollowsEdits()
+{
+    SetWindowText(g_hWndEdit, L"0123456789");
+    SetCaret(3);
+    ToggleSelectionMark();
+    // Edits before the mark, as the user makes them in between
+    ReplaceText(0, 0, L"AB");            // insert
+    ReplaceText(1, 2, L"");              // delete
+    ReplaceText(0, 1, L"xyz");           // a selection replaced by longer text
+    SendMessage(g_hWndEdit, EM_UNDO, 0, 0);
+    SendMessage(g_hWndEdit, EM_REDO, 0, 0);
+    LONG cpMark = (LONG)EditorText().find(L'3');
+    ReplaceText(cpMark, cpMark, L"typed at the mark ");
+    std::wstring text = EditorText();
+    SetCaret((LONG)text.find(L'7'));
+    ToggleSelectionMark();
+    std::wstring selected = SelectedText();
+    Check(selected == L"typed at the mark 3456",
+          "selected \"" + std::string(selected.begin(), selected.end()) + "\" instead of the text from the mark");
+    Check(g_pMarkRange == NULL, "the mark stayed after the selection");
+    // Backspace at the mark: the mark moves back with the text after it
+    SetWindowText(g_hWndEdit, L"0123456789");
+    SetCaret(3);
+    ToggleSelectionMark();
+    ReplaceText(2, 3, L"");
+    SetCaret(5);
+    ToggleSelectionMark();
+    Check(SelectedText() == L"345", "after Backspace at the mark the selection is wrong");
+    // The same at the very start of the document, typed key by key
+    SetWindowText(g_hWndEdit, L"abc");
+    SetCaret(0);
+    ToggleSelectionMark();
+    for (LPCWSTR p = L"new "; *p; p++) SendMessage(g_hWndEdit, WM_CHAR, *p, 1);
+    Check(EditorText() == L"new abc", "test setup: typing did not reach the editor");
+    SetCaret(7);
+    ToggleSelectionMark();
+    Check(SelectedText() == L"new abc", "text typed at a mark at the start was not selected");
+}
+
+static void MarkSelectsBackwards()
+{
+    SetWindowText(g_hWndEdit, L"0123456789");
+    SetCaret(8);
+    ToggleSelectionMark();
+    SetCaret(2);
+    ToggleSelectionMark();
+    Check(SelectedText() == L"234567", "the backward selection is wrong");
+    Check(GetSelectionActiveEnd(RE_GetSel(g_hWndEdit)) == 2, "the caret moved to the mark");
+}
+
+static void MarkCancelledAndCleared()
+{
+    SetWindowText(g_hWndEdit, L"0123456789");
+    SetCaret(4);
+    ToggleSelectionMark();
+    ToggleSelectionMark();
+    Check(g_pMarkRange == NULL && SelectedText().empty(), "F8 at the mark did not cancel it");
+    ToggleSelectionMark();
+    FileNew();
+    Check(g_pMarkRange == NULL, "File, New kept the mark");
+    ToggleSelectionMark();
+    std::wstring path = WriteTestFile(TestPath(), "abc");
+    Check(LoadTextFile(path.c_str()), "could not open the file");
+    Check(g_pMarkRange == NULL, "opening a file kept the mark");
+    Check(g_testBeepCount == 0, "the mark could not be set");
+}
+
+// Applying a table rewrites the whole text at once
+static void MarkFollowsAutocorrection()
+{
+    AutocorrectionTable table = {};
+    AutocorrectionEntry entry;
+    entry.search = L"ab";
+    entry.replace = L"xyz";
+    table.entries.push_back(entry);
+    g_AutocorrectionTables.push_back(table);
+
+    // Without a mark, on a selection: where the caret ends up
+    SetWindowText(g_hWndEdit, L"ab ab MARK ab");
+    SendMessage(g_hWndEdit, EM_SETSEL, 3, 13);
+    ApplyAutocorrectionTable((int)g_AutocorrectionTables.size() - 1);
+    CHARRANGE crUsual = RE_GetSel(g_hWndEdit);
+    SetWindowText(g_hWndEdit, L"ab ab MARK ab");
+    SetCaret(6);
+    ToggleSelectionMark();
+    SendMessage(g_hWndEdit, EM_SETSEL, 3, 13);
+    ApplyAutocorrectionTable((int)g_AutocorrectionTables.size() - 1);
+    CHARRANGE cr = RE_GetSel(g_hWndEdit);
+    Check(cr.cpMin == crUsual.cpMin && cr.cpMax == crUsual.cpMax, "a mark changed where the caret ends up");
+    SetCaret(11);   // "ab xyz MARK xyz"
+    ToggleSelectionMark();
+    Check(SelectedText() == L"MARK", "after the table on a selection, the mark moved");
+
+    SetWindowText(g_hWndEdit, L"ab ab MARK ab");
+    SetCaret(6);
+    ToggleSelectionMark();
+    SetCaret(0);
+    ApplyAutocorrectionTable((int)g_AutocorrectionTables.size() - 1);
+    Check(EditorText() == L"xyz xyz MARK xyz", "test setup: the table was not applied");
+    SetCaret(12);
+    ToggleSelectionMark();
+    std::wstring selected = SelectedText();
+    Check(selected == L"MARK", "after the table, selected \"" + std::string(selected.begin(), selected.end()) + "\"");
+
+    SetCaret(8);
+    ToggleSelectionMark();       // before the M again, now at 8
+    SendMessage(g_hWndEdit, EM_UNDO, 0, 0);
+    Check(EditorText() == L"ab ab MARK ab", "test setup: undo did not restore the text");
+    SetCaret(10);
+    ToggleSelectionMark();
+    selected = SelectedText();
+    Check(selected == L"MARK", "after undo, selected \"" + std::string(selected.begin(), selected.end()) + "\"");
+    g_AutocorrectionTables.pop_back();
+}
+
+static void TestMarkFollowsAutocorrection() { WithTextDocument(MarkFollowsAutocorrection); }
+
+static INT_PTR CALLBACK InertDialogProc(HWND, UINT, WPARAM, LPARAM) { return FALSE; }
+
+// Replace All reads its words from the Find dialog, which is created here
+// without being shown
+static void MarkFollowsReplaceAll()
+{
+    g_hDlgFind = CreateDialogW(GetModuleHandle(NULL), MAKEINTRESOURCEW(IDD_FIND), NULL, InertDialogProc);
+    Check(g_hDlgFind != NULL && !IsWindowVisible(g_hDlgFind), "test setup: no hidden Find dialog");
+    if (!g_hDlgFind) return;
+    SetDlgItemTextW(g_hDlgFind, IDC_FIND_WHAT, L"ab");
+    SetDlgItemTextW(g_hDlgFind, IDC_REPLACE_WITH, L"xyz");
+
+    SetWindowText(g_hWndEdit, L"ab ab MARK ab");
+    SetCaret(2);
+    DoReplaceAll();
+    CHARRANGE crUsual = RE_GetSel(g_hWndEdit);
+    SetWindowText(g_hWndEdit, L"ab ab MARK ab");
+    SetCaret(6);
+    ToggleSelectionMark();
+    SetCaret(2);
+    DoReplaceAll();
+    CHARRANGE cr = RE_GetSel(g_hWndEdit);
+    Check(cr.cpMin == crUsual.cpMin && cr.cpMax == crUsual.cpMax, "a mark changed where the caret ends up");
+    Check(EditorText() == L"xyz xyz MARK xyz", "test setup: Replace All did not replace");
+    SetCaret(12);
+    ToggleSelectionMark();
+    std::wstring selected = SelectedText();
+    Check(selected == L"MARK", "after Replace All, selected \"" + std::string(selected.begin(), selected.end()) + "\"");
+
+    SetCaret(8);
+    ToggleSelectionMark();
+    SendMessage(g_hWndEdit, EM_UNDO, 0, 0);
+    Check(EditorText() == L"ab ab MARK ab", "test setup: one undo did not restore the text");
+    SetCaret(10);
+    ToggleSelectionMark();
+    selected = SelectedText();
+    Check(selected == L"MARK", "after undoing Replace All, selected \"" + std::string(selected.begin(), selected.end()) + "\"");
+
+    // As the manuals say: undoing a Replace All made before the mark was set
+    // moves the mark to the start of the replaced text
+    SetWindowText(g_hWndEdit, L"ab ab MARK ab");
+    DoReplaceAll();
+    SetCaret(8);
+    ToggleSelectionMark();
+    SendMessage(g_hWndEdit, EM_UNDO, 0, 0);
+    SetCaret(10);
+    ToggleSelectionMark();
+    Check(SelectedText() == L"ab ab MARK", "undoing an earlier Replace All does not do what the manuals say");
+    DestroyWindow(g_hDlgFind);
+    g_hDlgFind = NULL;
+}
+
+static void TestMarkFollowsReplaceAll() { WithTextDocument(MarkFollowsReplaceAll); }
+
+static void TemplateOnF8()
+{
+    g_nTemplateCount = 0;
+    AddTemplate(L"Note", L"", L"md");
+    g_Templates[0].wVirtualKey = VK_F8;
+    g_Templates[0].fModifiers = FVIRTKEY;
+    LoadFileTypes(std::vector<INISource>());
+    SetWindowText(g_hWndEdit, L"");
+    wcscpy(g_szCurrentFileExtension, L"md");
+    WndProc(g_hWndMain, WM_COMMAND, MAKEWPARAM(ID_EDIT_MARK, 1), 0);   // as the shortcut sends it
+    Check(EditorText() == L"<Note>" && g_pMarkRange == NULL, "F8 did not insert its template in its file type");
+    wcscpy(g_szCurrentFileExtension, L"txt");
+    WndProc(g_hWndMain, WM_COMMAND, MAKEWPARAM(ID_EDIT_MARK, 1), 0);
+    Check(g_pMarkRange != NULL, "F8 did not set the mark in another file type");
+    ClearSelectionMark();
+    wcscpy(g_szCurrentFileExtension, L"md");
+    WndProc(g_hWndMain, WM_COMMAND, MAKEWPARAM(ID_EDIT_MARK, 0), 0);   // the menu item
+    Check(g_pMarkRange != NULL, "the menu item inserted the template instead of setting the mark");
+    SetCaret(0);
+    WndProc(g_hWndMain, WM_COMMAND, MAKEWPARAM(ID_EDIT_MARK, 1), 0);
+    Check(g_pMarkRange == NULL && SelectedText() == L"<Note>", "F8 inserted its template instead of completing the mark");
+    g_nTemplateCount = 0;
+}
+
+static void TestTemplateOnF8() { WithTextDocument(TemplateOnF8); }
+static void TestMarkFollowsEdits()       { WithTextDocument(MarkFollowsEdits); }
+static void TestMarkSelectsBackwards()   { WithTextDocument(MarkSelectsBackwards); }
+static void TestMarkCancelledAndCleared() { WithTextDocument(MarkCancelledAndCleared); }
+
+static void TestMarkShownInStatusBar()
+{
+    g_hWndStatus = CreateWindowExW(0, STATUSCLASSNAMEW, L"", WS_CHILD, 0, 0, 0, 0, g_hWndMain, NULL, GetModuleHandle(NULL), NULL);
+    int parts[] = { 300, -1 };
+    SendMessage(g_hWndStatus, SB_SETPARTS, 2, (LPARAM)parts);
+    std::wstring mark = ResString(IDS_STATUS_MARK);
+    WCHAR text[512] = L"";
+    Check(!mark.empty(), "test setup: no status bar text for the mark");
+    WithTextDocument(ToggleSelectionMark);
+    // WithTextDocument cleared the mark at its end, but the status bar shows
+    // what was there after F8
+    SendMessage(g_hWndStatus, SB_GETTEXT, 0, (LPARAM)text);
+    Check(wcsstr(text, mark.c_str()) != NULL, "the status bar does not show the mark");
+    DestroyWindow(g_hWndStatus);
+    g_hWndStatus = NULL;
+}
+
 //============================================================================
 // Runner
 //============================================================================
@@ -1249,6 +1509,13 @@ static const TestCase kTests[] = {
     { "a category named like its type is left out",      TestCategoryNamedLikeItsType, NULL },
     { "the file type example in the manuals is true",    TestManualExample,            NULL },
     { "a missing recovery file is not reported forever", TestMissingResumeFile,        NULL },
+    { "F8 selects from the mark however the text changed", TestMarkFollowsEdits,      NULL },
+    { "F8 selects backwards, keeping the caret",         TestMarkSelectsBackwards,     NULL },
+    { "F8 at the mark cancels it; a new text clears it", TestMarkCancelledAndCleared,  NULL },
+    { "the status bar shows the mark",                   TestMarkShownInStatusBar,     NULL },
+    { "the mark survives applying autocorrections and undo", TestMarkFollowsAutocorrection, NULL },
+    { "the mark survives Replace All and its undo",      TestMarkFollowsReplaceAll,    NULL },
+    { "a template on F8 wins in its own file type",      TestTemplateOnF8,             NULL },
 };
 
 static void ResetEditor()
@@ -1262,6 +1529,7 @@ static void ResetEditor()
     g_testWatchedLost = false;
     g_testAnswer = IDCANCEL;
     g_testForeground = NULL;
+    g_testBeepCount = 0;
     SetDocumentEncoding(CP_UTF8);
     g_LineEnding = LINE_ENDING_CRLF;
     SetReadOnly(FALSE);

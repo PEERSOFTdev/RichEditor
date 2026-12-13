@@ -31,6 +31,7 @@
 #define ID_EDIT_PASTE                   1105
 #define ID_EDIT_SELECTALL               1106
 #define ID_EDIT_TIMEDATE                1107
+#define ID_EDIT_MARK                    1112
 #define ID_URL_OPEN                     1108
 #define ID_URL_COPY                     1109
 
@@ -319,5 +320,8 @@
 #define IDS_TYPE_TEXT                   2207  // Name of the built-in Text file type
 #define IDS_TYPE_FILES                  2208  // File dialog label of a file type (%s = its name)
 #define IDS_RESUME_GONE_MSG             2209  // Registered resume file was deleted; the entry is removed
+
+// Selection mark, F8 (2213)
+#define IDS_STATUS_MARK                 2213  // Status bar indicator while the mark is set
 
 #endif // RESOURCE_H
