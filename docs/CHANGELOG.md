@@ -7,6 +7,10 @@ Within each version, entries are in chronological (oldest-to-newest) order.
 
 ## Unreleased
 
+---
+
+## v2.11.0 (2026-12-13)
+
 - Fixed a crash on every startup affecting MSVC-built executables (the MinGW build was unaffected): the startup call chain nests many functions that each hold one or more ~64 KB path buffers on the stack, together exceeding the 1 MB stack that MSVC's linker reserves by default — MinGW's linker reserves 2 MB, which is the only reason its build survived. The thread stack overflowed before the main window finished being created, which Windows Error Reporting records as an opaque `0xc000041d` crash with no faulting detail. Both build systems now explicitly reserve an 8 MB stack (`/STACK` for MSVC, `--stack` for MinGW), and four of the largest buffers were moved out of the window procedure's shared stack frame into helper functions. (`c0a2306`)
 - New **File → Open Location…** command (`Ctrl+L`): type a file or folder path directly. If the path is an existing file it is opened immediately; if it is a folder the standard Open dialog appears preset to that folder; if the path does not exist a warning is shown and the Open dialog opens with the typed path pre-filled so it can be corrected. Passing a folder as a command-line argument now behaves the same way instead of producing an error. The full typed path is preserved in the File Name box, so the user can press OK to open the file immediately once the location becomes available — for example after unlocking a protected cloud folder. (`4437ebd`, `a0eb572`)
 - Fixed filter names being cut to their first letter in the messages that report a mistake in a filter's settings. (`edd9f9b`)
