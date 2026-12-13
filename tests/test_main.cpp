@@ -730,9 +730,23 @@ static void TestAdministratorSave()
     g_testFailWrites = false;
     CheckBytes(ReadTestFile(path), "original", "file after a failed administrator save");
     Check((GetFileAttributesW(path.c_str()) & FILE_ATTRIBUTE_READONLY) != 0, "read-only lost after a failed save");
+
+    // Backup and sync programs notice a change by the modification time, so it
+    // must be new; the creation time must stay
+    FILETIME old = { 0, 0x01C00000 };
+    SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
+    HANDLE hFile = CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES, 0, NULL, OPEN_EXISTING, 0, NULL);
+    Check(SetFileTime(hFile, &old, &old, &old) != 0, "test setup: could not set the times");
+    CloseHandle(hFile);
+    SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_READONLY);
+
     Check(ElevatedSaveWorker(staged.c_str(), path.c_str()), "the administrator save failed");
     CheckBytes(ReadTestFile(path), "new text", "file after an administrator save");
     Check((GetFileAttributesW(path.c_str()) & FILE_ATTRIBUTE_READONLY) != 0, "read-only lost after a save");
+    WIN32_FILE_ATTRIBUTE_DATA data = {};
+    GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data);
+    Check(CompareFileTime(&data.ftLastWriteTime, &old) > 0, "the modification time is still the old one");
+    Check(CompareFileTime(&data.ftCreationTime, &old) == 0, "the creation time was lost");
     SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
     DeleteFileW(staged.c_str());
 }

@@ -5479,14 +5479,9 @@ BOOL ElevatedSaveWorker(LPCWSTR pszStagingPath, LPCWSTR pszTargetPath)
                    WriteFileSafely(pszTargetPath, pBuffer, cbData);
         if (!bSuccess) dwError = GetLastError();
 
-        if (bSuccess && bTargetExists) {
-            HANDLE hTarget = CreateFile(pszTargetPath, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
-                                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-            if (hTarget != INVALID_HANDLE_VALUE) {
-                SetFileTime(hTarget, &original.ftCreationTime, &original.ftLastAccessTime, &original.ftLastWriteTime);
-                CloseHandle(hTarget);
-            }
-        }
+        // The times are not restored: WriteFileSafely keeps the creation time, and
+        // the new modification time is what tells backup and sync programs that the
+        // file changed.
         // Also after a failure: the file must not stay writable because of us.
         if (bReadOnly) SetFileAttributes(pszTargetPath, original.dwFileAttributes);
     }

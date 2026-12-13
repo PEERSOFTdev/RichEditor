@@ -105,8 +105,9 @@ damage, but a crash in that moment can. Not tested: a real crash or unplugged
 drive, USB drives with FAT or exFAT, SMB shares, cloud folders, symbolic links, the
 elevated process after a real UAC prompt.
 
-Found on the way: the administrator save restores the old modification time
-(`re-6uu`).
+The administrator save restored all old file times after writing, so the file kept
+its old modification time (`re-6uu`, fixed 2026-12-13). It now restores none: the
+creation time stays by itself, and the test checks both times.
 
 ### 6.3 Line endings (`re-2yy`, closed)
 

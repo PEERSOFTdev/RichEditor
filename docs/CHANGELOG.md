@@ -27,6 +27,7 @@ Within each version, entries are in chronological (oldest-to-newest) order.
 - File types can now be defined in `RichEditor.ini` or in an addon's `templates.ini`, with a name, extensions and, optionally, the types whose templates and shortcuts they borrow: for example SQL files that also use the Markdown templates. Markdown, Text and HTML are built in. Every type appears in the Open and Save As dialogs, even without templates of its own, and in Czech the dialogs now say "Soubory Markdown" instead of "Markdown Soubory".
 - **File → New** now offers an empty document of every file type instead of inserting the first template of the type.
 - Templates are listed directly under their file type when their category only repeats the type's name, as with the built-in Markdown templates: one menu level less.
+- Fixed a file saved with administrator permissions keeping its old modification date, so backup and synchronisation programs could miss the change.
 - Fixed a warning about a session recovery file appearing at every start after the file had been deleted. RichEditor now shows the file's full path once and forgets it. If the file only cannot be reached, for example on an unplugged drive, the warning asks whether to try again at the next start, so it can always be dismissed for good without editing the settings file.
 - Fixed template shortcuts shared by two file types working only in one of them; for example `Ctrl+1` did nothing in a Texy file while the Markdown templates also used it.
 
