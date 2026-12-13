@@ -168,8 +168,13 @@ intended. The runners have RichEdit 7.5 and long paths enabled, so the long path
 ran in full. The MinGW program built there has the same stripped size as locally
 (375,808 bytes).
 
-GitHub warns that the v4 actions target Node.js 20, which it now replaces with Node.js
-24 (`re-aia`); the newer major versions of the actions avoid that.
+The first run warned that the v4 actions target Node.js 20, which GitHub replaces
+with Node.js 24 (`re-aia`). Since 2026-12-13 the workflow uses checkout v7.0.1,
+upload-artifact v7.0.2, download-artifact v8.0.2 and action-gh-release v3.0.6, all on
+Node.js 24. Their breaking changes do not affect this workflow: downloads are by
+name, uploads stay zipped, and the release action keeps the `files`, `body` and
+`generate_release_notes` inputs. The release job itself runs only for a version tag,
+so it is first tried by the v2.11 release.
 
 The MSVC compiler reports warnings on 21 lines of older code (`re-yf9`); they do not
 fail the build.
